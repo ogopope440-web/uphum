@@ -42,7 +42,7 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Ensure google-services.json exists
+      - name: Check google-services.json (optional secret restore)
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
@@ -56,12 +56,12 @@ jobs:
               echo "Restored app/google-services.json from base64 secret."
             fi
           fi
-          if [ ! -f "app/google-services.json" ]; then
-            echo "::error::app/google-services.json is missing! In GitHub, open Settings -> Secrets and variables -> Actions -> New repository secret, name it GOOGLE_SERVICES_JSON, and paste the contents of app/google-services.json (or upload app/google-services.json directly into the app/ folder)."
-            exit 1
+          if [ -f "app/google-services.json" ]; then
+            python3 -m json.tool app/google-services.json >/dev/null
+            echo "app/google-services.json found and verified as valid JSON."
+          else
+            echo "::warning::app/google-services.json is not present in this repo. Building release APK without google-services plugin. Add GOOGLE_SERVICES_JSON repository secret later to enable built-in Firebase AI Logic."
           fi
-          python3 -m json.tool app/google-services.json >/dev/null
-          echo "app/google-services.json verified as valid JSON."
 
       - name: Prepare signing keystore
         run: |
