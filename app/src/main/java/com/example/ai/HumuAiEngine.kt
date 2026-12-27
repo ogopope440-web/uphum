@@ -8,7 +8,9 @@ import com.example.data.HumuSettings
 import com.example.data.LanguageMode
 import com.example.data.PersonaMode
 import com.example.data.TranslatorLang
+import com.example.data.parseApiKeys
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.Content
@@ -53,6 +55,10 @@ data class TranslationResult(
 )
 
 class HumuAiEngine {
+
+    private fun isFirebaseReady(): Boolean = runCatching {
+        FirebaseApp.getInstance()
+    }.isSuccess
 
     private val assistantSchema = Schema.obj(
         properties = mapOf(
@@ -215,7 +221,17 @@ class HumuAiEngine {
         """.trimIndent()
     }
 
-    suspend fun testConnection(modelName: String): String {
+    suspend fun testConnection(modelName: String, brainKeysRaw: String = ""): String {
+        if (!isFirebaseReady()) {
+            val keys = parseApiKeys(brainKeysRaw)
+            val reply = GeminiRestClient.generate(
+                keys = keys,
+                preferredModel = modelName,
+                userText = "Reply with one short friendly word: Ready",
+                maxOutputTokens = 64
+            ).trim()
+            return if (reply.isNotBlank()) "Connected (Brain key): $reply" else "Connected (Brain key)"
+        }
         val level = if (modelName == FALLBACK_MODEL) ThinkingLevel.MINIMAL else ThinkingLevel.LOW
         val testModel = Firebase.ai.generativeModel(
             modelName = modelName,
@@ -243,33 +259,49 @@ class HumuAiEngine {
         val secondary = if (preferred == FALLBACK_MODEL) PRIMARY_MODEL else FALLBACK_MODEL
         val secondaryLevel = if (secondary == FALLBACK_MODEL) ThinkingLevel.MINIMAL else ThinkingLevel.LOW
 
-        val primary = assistantModel(preferred, primaryLevel, systemText)
-        val fallback = assistantModel(secondary, secondaryLevel, systemText)
+        val promptText = userText.ifBlank { "এই ছবিটা দেখো এবং বর্ণনা করো।" }
+        val rawJsonText = if (!isFirebaseReady()) {
+            GeminiRestClient.generate(
+                keys = parseApiKeys(settings.brainKeysRaw),
+                preferredModel = preferred,
+                systemInstruction = systemText,
+                history = history,
+                userText = promptText,
+                imageBitmap = imageBitmap,
+                jsonOutput = true,
+                responseSchema = GeminiRestClient.assistantSchemaJson,
+                maxOutputTokens = 4096
+            )
+        } else {
+            val primary = assistantModel(preferred, primaryLevel, systemText)
+            val fallback = assistantModel(secondary, secondaryLevel, systemText)
 
-        val trimmedHistory: List<Content> = history
-            .takeLast(12)
-            .filter { it.text.isNotBlank() }
-            .map { msg ->
-                content(role = if (msg.fromUser) "user" else "model") {
-                    text(msg.text)
+            val trimmedHistory: List<Content> = history
+                .takeLast(12)
+                .filter { it.text.isNotBlank() }
+                .map { msg ->
+                    content(role = if (msg.fromUser) "user" else "model") {
+                        text(msg.text)
+                    }
                 }
-            }
 
-        val jsonText = runWithFallback(primary, fallback) { model ->
-            val promptContent = content {
-                if (imageBitmap != null) {
-                    image(imageBitmap)
+            runWithFallback(primary, fallback) { model ->
+                val promptContent = content {
+                    if (imageBitmap != null) {
+                        image(imageBitmap)
+                    }
+                    text(promptText)
                 }
-                text(userText.ifBlank { "এই ছবিটা দেখো এবং বর্ণনা করো।" })
+                val buffer = StringBuilder()
+                val chatSession = model.startChat(history = trimmedHistory)
+                chatSession.sendMessageStream(promptContent).collect { chunk ->
+                    chunk.text?.let { buffer.append(it) }
+                }
+                buffer.toString()
             }
-            val buffer = StringBuilder()
-            val chatSession = model.startChat(history = trimmedHistory)
-            chatSession.sendMessageStream(promptContent).collect { chunk ->
-                chunk.text?.let { buffer.append(it) }
-            }
-            buffer.toString()
         }
 
+        val jsonText = stripCodeFences(rawJsonText)
         if (jsonText.isBlank()) {
             throw IllegalStateException("Model returned an empty response.")
         }
@@ -289,7 +321,9 @@ class HumuAiEngine {
     suspend fun translate(
         inputText: String,
         sourceLang: TranslatorLang,
-        targetLang: TranslatorLang
+        targetLang: TranslatorLang,
+        brainKeysRaw: String = "",
+        preferredModel: String = FALLBACK_MODEL
     ): TranslationResult {
         val prompt = """
             Source language: ${if (sourceLang.code == "auto") "Auto-detect" else "${sourceLang.nameEn} (${sourceLang.nameBn})"}
@@ -297,14 +331,27 @@ class HumuAiEngine {
             Text to translate: $inputText
         """.trimIndent()
 
-        val jsonText = runWithFallback(primaryTranslatorModel, fallbackTranslatorModel) { model ->
-            val buffer = StringBuilder()
-            model.generateContentStream(prompt).collect { chunk ->
-                chunk.text?.let { buffer.append(it) }
+        val rawJsonText = if (!isFirebaseReady()) {
+            GeminiRestClient.generate(
+                keys = parseApiKeys(brainKeysRaw),
+                preferredModel = preferredModel,
+                systemInstruction = "You are Raisa's live two-way voice interpreter (দোভাষী). Translate accurately and naturally into the requested target language. Never add commentary.",
+                userText = prompt,
+                jsonOutput = true,
+                responseSchema = GeminiRestClient.translationSchemaJson,
+                maxOutputTokens = 2048
+            )
+        } else {
+            runWithFallback(primaryTranslatorModel, fallbackTranslatorModel) { model ->
+                val buffer = StringBuilder()
+                model.generateContentStream(prompt).collect { chunk ->
+                    chunk.text?.let { buffer.append(it) }
+                }
+                buffer.toString()
             }
-            buffer.toString()
         }
 
+        val jsonText = stripCodeFences(rawJsonText)
         if (jsonText.isBlank()) {
             throw IllegalStateException("অনুবাদ করা যায়নি।")
         }
@@ -318,6 +365,8 @@ class HumuAiEngine {
     suspend fun generateWebsiteHtml(
         prompt: String,
         existingHtml: String? = null,
+        brainKeysRaw: String = "",
+        preferredModel: String = FALLBACK_MODEL,
         onChunk: (String) -> Unit
     ): String {
         val fullPrompt = if (!existingHtml.isNullOrBlank()) {
@@ -340,24 +389,34 @@ class HumuAiEngine {
             """.trimIndent()
         }
 
-        val raw = runWithFallback(primaryForgeModel, fallbackForgeModel) { model ->
-            val buffer = StringBuilder()
-            model.generateContentStream(fullPrompt).collect { chunk ->
-                val delta = chunk.text
-                if (!delta.isNullOrEmpty()) {
-                    buffer.append(delta)
-                    onChunk(buffer.toString())
+        val raw = if (!isFirebaseReady()) {
+            val result = GeminiRestClient.generate(
+                keys = parseApiKeys(brainKeysRaw),
+                preferredModel = preferredModel,
+                systemInstruction = "You are Raisa Forge, an expert mobile-first web builder. " +
+                    "Output ONLY a complete, valid, self-contained single HTML5 document starting with <!DOCTYPE html> and ending with </html>. " +
+                    "Put all CSS inside <style> and JS inside <script>. No markdown code fences, no explanations before or after. " +
+                    "Make the UI responsive, polished, modern, interactive, and visually striking.",
+                userText = fullPrompt,
+                maxOutputTokens = 8192
+            )
+            onChunk(result)
+            result
+        } else {
+            runWithFallback(primaryForgeModel, fallbackForgeModel) { model ->
+                val buffer = StringBuilder()
+                model.generateContentStream(fullPrompt).collect { chunk ->
+                    val delta = chunk.text
+                    if (!delta.isNullOrEmpty()) {
+                        buffer.append(delta)
+                        onChunk(buffer.toString())
+                    }
                 }
+                buffer.toString()
             }
-            buffer.toString()
         }
 
-        val cleaned = raw
-            .trim()
-            .removePrefix("```html")
-            .removePrefix("```")
-            .removeSuffix("```")
-            .trim()
+        val cleaned = stripCodeFences(raw)
 
         if (!cleaned.contains("<html", ignoreCase = true) && !cleaned.contains("<body", ignoreCase = true)) {
             throw IllegalStateException("The model did not return a web page.")
@@ -396,4 +455,12 @@ class HumuAiEngine {
         }
         return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallback) }
     }
+
+    private fun stripCodeFences(raw: String): String = raw
+        .trim()
+        .removePrefix("```json")
+        .removePrefix("```html")
+        .removePrefix("```")
+        .removeSuffix("```")
+        .trim()
 }

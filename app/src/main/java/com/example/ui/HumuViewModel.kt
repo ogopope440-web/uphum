@@ -438,9 +438,12 @@ class HumuViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             try {
+                val stSettings = _uiState.value.settings
                 val html = aiEngine.generateWebsiteHtml(
                     prompt = trimmed,
                     existingHtml = current?.html,
+                    brainKeysRaw = stSettings.brainKeysRaw,
+                    preferredModel = stSettings.brainModel,
                     onChunk = { partial ->
                         _uiState.update { it.copy(forgeStreamingHtml = partial) }
                     }
@@ -538,7 +541,13 @@ class HumuViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(isTranslating = true, translatorError = null) }
         viewModelScope.launch {
             try {
-                val res = aiEngine.translate(trimmed, sourceLang, targetLang)
+                val res = aiEngine.translate(
+                    inputText = trimmed,
+                    sourceLang = sourceLang,
+                    targetLang = targetLang,
+                    brainKeysRaw = st.settings.brainKeysRaw,
+                    preferredModel = st.settings.brainModel
+                )
                 val turn = TranslationTurn(
                     id = UUID.randomUUID().toString(),
                     fromMe = fromMe,
@@ -731,11 +740,12 @@ class HumuViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun checkAiConnection() {
-        val model = _uiState.value.settings.brainModel
+        val settings = _uiState.value.settings
+        val model = settings.brainModel
         _uiState.update { it.copy(isCheckingConnection = true, connectionCheckMessage = null) }
         viewModelScope.launch {
             try {
-                val msg = aiEngine.testConnection(model)
+                val msg = aiEngine.testConnection(model, settings.brainKeysRaw)
                 _uiState.update { it.copy(isCheckingConnection = false, connectionCheckMessage = msg) }
             } catch (e: CancellationException) {
                 throw e
