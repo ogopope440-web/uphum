@@ -114,7 +114,7 @@ object PhoneTools {
         val intent = Intent(AlarmClock.ACTION_SET_ALARM).apply {
             putExtra(AlarmClock.EXTRA_HOUR, h)
             putExtra(AlarmClock.EXTRA_MINUTES, m)
-            putExtra(AlarmClock.EXTRA_MESSAGE, label.ifBlank { "Humu Alarm" })
+            putExtra(AlarmClock.EXTRA_MESSAGE, label.ifBlank { "Raisa Alarm" })
             putExtra(AlarmClock.EXTRA_SKIP_UI, false)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
@@ -128,7 +128,7 @@ object PhoneTools {
         val secs = if (seconds > 0) seconds else 60
         val intent = Intent(AlarmClock.ACTION_SET_TIMER).apply {
             putExtra(AlarmClock.EXTRA_LENGTH, secs)
-            putExtra(AlarmClock.EXTRA_MESSAGE, label.ifBlank { "Humu Timer" })
+            putExtra(AlarmClock.EXTRA_MESSAGE, label.ifBlank { "Raisa Timer" })
             putExtra(AlarmClock.EXTRA_SKIP_UI, false)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }

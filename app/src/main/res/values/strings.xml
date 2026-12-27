@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Humu</string>
-    <string name="notif_listener_label">Humu Phone Monitor</string>
+    <string name="app_name">Raisa</string>
+    <string name="notif_listener_label">Raisa Phone Monitor</string>
     <string name="nav_home">Home</string>
     <string name="nav_chat">Chat</string>
     <string name="nav_forge">Forge</string>
     <string name="nav_translator">Translator</string>
     <string name="nav_settings">Settings</string>
-    <string name="home_greeting">আসসালামু আলাইকুম %1$s! আমি হুমু। বলুন, আজ কী করতে পারি?</string>
-    <string name="home_greeting_gf">হাই %1$s! আমি হুমু, তোমার সাথে আছি। বলো, আজ কী করবো?</string>
+    <string name="home_greeting">আসসালামু আলাইকুম %1$s! আমি রাইসা। বলুন, আজ কী করতে পারি?</string>
+    <string name="home_greeting_gf">হাই %1$s! আমি রাইসা, তোমার সাথে আছি। বলো, আজ কী করবো?</string>
     <string name="home_talk_cta">Tap to Talk</string>
     <string name="home_card_chat_title">Chat</string>
     <string name="home_card_chat_sub">বাংলা ও ইংরেজিতে কথা বলুন</string>
@@ -16,7 +16,7 @@
     <string name="home_card_forge_sub">ওয়েবসাইট ও অ্যাপ বানান</string>
     <string name="home_card_translator_title">দোভাষী</string>
     <string name="home_card_translator_sub">Two-Way Voice Translator</string>
-    <string name="home_input_hint">বলুন বা লিখুন…</string>
+    <string name="home_input_hint">Ask me anything...</string>
     <string name="home_away_banner_title">বাইরে আছি মোড চালু</string>
     <string name="home_away_return">ফিরে এসেছি</string>
     <string name="listening_state">শুনছি… থামাতে চাপুন</string>
@@ -24,7 +24,7 @@
     <string name="speaking_state">বলছি…</string>
     <string name="idle_voice_state">কথা বলতে ট্যাপ করুন</string>
     <string name="chat_new">New Chat</string>
-    <string name="chat_empty_hint">হোয়াটসঅ্যাপ খোলা, অ্যালার্ম দেওয়া, ছবি বিশ্লেষণ বা যেকোনো প্রশ্নের জন্য হুমুকে বলুন।</string>
+    <string name="chat_empty_hint">হোয়াটসঅ্যাপ খোলা, অ্যালার্ম দেওয়া, ছবি বিশ্লেষণ বা যেকোনো প্রশ্নের জন্য রাইসাকে বলুন।</string>
     <string name="history_title">কথোপকথনের ইতিহাস</string>
     <string name="history_empty">আপনার আগের কথোপকথন এখানে জমা থাকবে।</string>
     <string name="forge_title">Forge</string>
@@ -32,7 +32,7 @@
     <string name="forge_prompt_hint">কী বানাতে চান?</string>
     <string name="forge_update_hint">কী বদলাতে চান?</string>
     <string name="forge_build">Build</string>
-    <string name="forge_empty">এখনো কোনো প্রজেক্ট নেই। নিচে লিখুন কী বানাতে চান, অথবা চ্যাটে হুমুকে বলুন।</string>
+    <string name="forge_empty">এখনো কোনো প্রজেক্ট নেই। নিচে লিখুন কী বানাতে চান, অথবা চ্যাটে রাইসাকে বলুন।</string>
     <string name="forge_preview_tab">Preview</string>
     <string name="forge_code_tab">Code</string>
     <string name="forge_share">Share HTML</string>
@@ -41,17 +41,17 @@
     <string name="translator_i_speak">আমি বলছি</string>
     <string name="translator_partner_speaks">সামনের জন বলছে</string>
     <string name="translator_text_hint">লিখেও অনুবাদ করতে পারেন…</string>
-    <string name="translator_guide">১. আপনি নিজের ভাষায় বলতে নিচের "আমি বলছি" বাটনে চাপ দিন — হুমু সেটা সামনের জনের ভাষায় মুখে বলে বুঝিয়ে দেবে।\n\n২. সামনের জন কথা বললে "সামনের জন বলছে" বাটনে চাপ দিন — হুমু সেটা আপনার ভাষায় অনুবাদ করে শোনাবে (ভাষা জানা না থাকলে Auto রাখুন)।</string>
+    <string name="translator_guide">১. আপনি নিজের ভাষায় বলতে নিচের "আমি বলছি" বাটনে চাপ দিন — রাইসা সেটা সামনের জনের ভাষায় মুখে বলে বুঝিয়ে দেবে।\n\n২. সামনের জন কথা বললে "সামনের জন বলছে" বাটনে চাপ দিন — রাইসা সেটা আপনার ভাষায় অনুবাদ করে শোনাবে (ভাষা জানা না থাকলে Auto রাখুন)।</string>
     <string name="settings_title">Settings</string>
     <string name="settings_boss_name_label">Your Name</string>
-    <string name="settings_boss_name_help">Humu calls you by this name (and in GF Mode affectionately instead of Boss).</string>
+    <string name="settings_boss_name_help">Raisa calls you by this name (and in GF Mode affectionately instead of Boss).</string>
     <string name="settings_personality">Personality</string>
     <string name="settings_language">Language</string>
     <string name="settings_voice_replies">Voice replies</string>
-    <string name="settings_voice_replies_sub">Read Humu responses aloud using device TTS</string>
+    <string name="settings_voice_replies_sub">Read Raisa responses aloud using device TTS</string>
     <string name="settings_voice_volume">Voice volume</string>
     <string name="settings_listen_on_open">Listen on open</string>
-    <string name="settings_listen_on_open_sub">Starts listening as soon as you open Talk</string>
+    <string name="settings_listen_on_open_sub">Starts listening as soon as you open Raisa</string>
     <string name="settings_away_mode">Away Mode (বাইরে আছি)</string>
     <string name="settings_away_reason_hint">কারণ, যেমন: একটু বাইরে গেছেন</string>
     <string name="settings_phone_access">Phone Controls &amp; Permissions</string>
@@ -59,8 +59,8 @@
     <string name="settings_ai_engine_desc">Powered by Firebase AI Logic (Gemini). No API key needed.</string>
     <string name="settings_tasks_title">Scheduled Tasks</string>
     <string name="settings_tasks_empty">No scheduled background tasks right now.</string>
-    <string name="settings_about">Humu Version: 0.2.0</string>
-    <string name="cd_humu_portrait">Humu assistant portrait</string>
+    <string name="settings_about">Raisa Version: 0.2.0</string>
+    <string name="cd_humu_portrait">Raisa assistant portrait</string>
     <string name="cd_back">Back</string>
     <string name="cd_send">Send</string>
     <string name="cd_mic">Voice input</string>

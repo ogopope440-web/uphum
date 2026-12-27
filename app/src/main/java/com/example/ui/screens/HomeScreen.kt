@@ -19,12 +19,14 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -62,6 +64,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -81,6 +84,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.example.R
 import com.example.ui.HumuUiState
+import com.example.ui.components.AnimatedHeroImage
 import com.example.ui.theme.AmberAway
 import com.example.ui.theme.BorderGlow
 import com.example.ui.theme.CardViolet
@@ -127,42 +131,66 @@ fun HomeScreen(
         if (granted) onOpenTalk()
     }
 
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(VoidMidnight)
     ) {
-        // Exact top hero wallpaper fading cleanly into dark void
-        Image(
-            painter = painterResource(id = R.drawable.humu_hero),
-            contentDescription = stringResource(R.string.cd_humu_portrait),
-            contentScale = ContentScale.Crop,
-            alignment = Alignment.TopCenter,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(380.dp)
-        )
+        val heroAspect = 480f / 850f
+        val isWideScreen = maxWidth > maxHeight * 0.72f
+        val heroWidth = if (isWideScreen) (maxHeight * 0.62f).coerceAtMost(maxWidth) else maxWidth
+        val heroHeight = (heroWidth / heroAspect).coerceAtMost(maxHeight * 0.88f)
+
+        // Live animated portrait hero anchored from the very top so face, eyes & bindi stay intact
         Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .height(390.dp)
-                .background(
-                    Brush.verticalGradient(
-                        0.0f to Color(0x3306040F),
-                        0.45f to Color(0x1806040F),
-                        0.78f to Color(0xAA06040F),
-                        1.0f to VoidMidnight
+                .width(heroWidth)
+                .height(heroHeight)
+                .align(Alignment.TopCenter)
+        ) {
+            AnimatedHeroImage(
+                modifier = Modifier.fillMaxSize()
+            )
+            // Soft top & bottom vertical fade keeping the face crystal clear
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0.00f to Color(0x5A120A1E),
+                            0.14f to Color(0x18120A1E),
+                            0.20f to Color.Transparent,
+                            0.52f to Color.Transparent,
+                            0.66f to Color(0xA6120A1E),
+                            0.84f to Color(0xEE120A1E),
+                            1.00f to VoidMidnight
+                        )
                     )
+            )
+            if (isWideScreen) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.horizontalGradient(
+                                0.00f to VoidMidnight,
+                                0.14f to Color.Transparent,
+                                0.86f to Color.Transparent,
+                                1.00f to VoidMidnight
+                            )
+                        )
                 )
-        )
+            }
+        }
 
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
+                .navigationBarsPadding()
                 .padding(horizontal = 16.dp)
-                .padding(bottom = 112.dp) // reserve room for floating HumuBottomDock
+                .padding(bottom = 98.dp) // reserve room for floating HumuBottomDock
         ) {
             // Top bar matching Screenshot 1
             Row(
@@ -196,24 +224,34 @@ fun HomeScreen(
                 ) {
                     Text(
                         text = buildAnnotatedString {
-                            withStyle(SpanStyle(color = Color.White)) { append("HUM") }
-                            withStyle(SpanStyle(color = Color(0xFFC4B5FD))) { append("U") }
+                            withStyle(SpanStyle(color = Color.White)) { append("RAI") }
+                            withStyle(SpanStyle(color = Color(0xFFF9A8D4))) { append("SA") }
                         },
                         style = MaterialTheme.typography.displayLarge.copy(
                             fontFamily = OutfitFontFamily,
-                            fontSize = 34.sp,
-                            letterSpacing = 1.5.sp,
-                            fontWeight = FontWeight.ExtraBold
+                            fontSize = 32.sp,
+                            letterSpacing = 1.8.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            shadow = Shadow(
+                                color = Color(0xCC120A1E),
+                                offset = Offset(0f, 2f),
+                                blurRadius = 10f
+                            )
                         )
                     )
                     Text(
                         text = "YOUR AI ASSISTANT",
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 11.sp,
-                            letterSpacing = 2.8.sp,
-                            fontWeight = FontWeight.Medium
+                            fontSize = 10.5.sp,
+                            letterSpacing = 2.6.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            shadow = Shadow(
+                                color = Color(0xCC120A1E),
+                                offset = Offset(0f, 1.5f),
+                                blurRadius = 8f
+                            )
                         ),
-                        color = Color.White.copy(alpha = 0.72f)
+                        color = Color.White.copy(alpha = 0.86f)
                     )
                 }
 
@@ -262,7 +300,7 @@ fun HomeScreen(
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(126.dp)
+                    .size(104.dp)
                     .clip(CircleShape)
                     .background(
                         brush = HumuGradients.micRing
@@ -279,61 +317,61 @@ fun HomeScreen(
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(116.dp)
+                        .size(94.dp)
                         .clip(CircleShape)
-                        .background(Color(0xFF0A0618))
-                        .padding(8.dp)
+                        .background(VoidMidnight)
+                        .padding(6.dp)
                 ) {
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .fillMaxSize()
                             .clip(CircleShape)
-                            .background(Color(0xFF1A1238))
+                            .background(Color(0xFF28163D))
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Mic,
                             contentDescription = stringResource(R.string.cd_mic),
-                            tint = Color(0xFFE9D5FF),
-                            modifier = Modifier.size(42.dp)
+                            tint = Color(0xFFFCE7F3),
+                            modifier = Modifier.size(36.dp)
                         )
                     }
                 }
             }
 
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(10.dp))
 
             Text(
                 text = "Tap to Talk",
                 style = MaterialTheme.typography.headlineMedium.copy(
                     fontFamily = OutfitFontFamily,
-                    fontSize = 21.sp,
+                    fontSize = 19.sp,
                     fontWeight = FontWeight.Bold
                 ),
                 color = Color.White
             )
 
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(8.dp))
 
             // Audio equalizer waveform bars matching Screenshot 1
             HomeWaveformBars(
                 modifier = Modifier
                     .fillMaxWidth(0.76f)
-                    .height(26.dp)
+                    .height(22.dp)
             )
 
-            Spacer(Modifier.height(32.dp))
+            Spacer(Modifier.height(18.dp))
 
             // Rounded "Ask me anything..." composer pill
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(64.dp)
-                    .clip(RoundedCornerShape(32.dp))
-                    .background(Color(0xFF0E0A20))
-                    .border(1.dp, BorderGlow, RoundedCornerShape(32.dp))
-                    .padding(start = 8.dp, end = 6.dp)
+                    .height(58.dp)
+                    .clip(RoundedCornerShape(29.dp))
+                    .background(CardViolet)
+                    .border(1.dp, BorderGlow, RoundedCornerShape(29.dp))
+                    .padding(start = 6.dp, end = 6.dp)
             ) {
                 IconButton(
                     onClick = {
@@ -344,13 +382,13 @@ fun HomeScreen(
                     modifier = Modifier
                         .size(48.dp)
                         .clip(CircleShape)
-                        .background(Color(0xFF231847))
+                        .background(Color(0xFF331E4A))
                         .testTag("home_photo_button")
                 ) {
                     Icon(
                         imageVector = Icons.Filled.AddPhotoAlternate,
                         contentDescription = stringResource(R.string.cd_photo),
-                        tint = Color(0xFFBBA8FF),
+                        tint = Color(0xFFF5B5DC),
                         modifier = Modifier.size(22.dp)
                     )
                 }
@@ -416,7 +454,7 @@ fun HomeScreen(
                 }
             }
 
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(12.dp))
 
             // 4-column Quick Action Cards: Chat, Translate, Forge, Control
             Row(
@@ -473,7 +511,7 @@ private fun QuickTile(
         color = CardViolet,
         shape = RoundedCornerShape(20.dp),
         modifier = modifier
-            .height(126.dp)
+            .height(108.dp)
             .border(1.dp, BorderGlow, RoundedCornerShape(20.dp))
             .clip(RoundedCornerShape(20.dp))
             .clickable(onClick = onClick)
@@ -484,23 +522,23 @@ private fun QuickTile(
             verticalArrangement = Arrangement.Center,
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 4.dp, vertical = 10.dp)
+                .padding(horizontal = 4.dp, vertical = 8.dp)
         ) {
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(44.dp)
+                    .size(40.dp)
                     .clip(CircleShape)
-                    .background(Color(0xFF1F173E))
+                    .background(Color(0xFF321E4A))
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = title,
-                    tint = Color(0xFFBBA8FF),
-                    modifier = Modifier.size(20.dp)
+                    tint = Color(0xFFF9A8D4),
+                    modifier = Modifier.size(19.dp)
                 )
             }
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(7.dp))
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleMedium.copy(
@@ -551,7 +589,7 @@ private fun HomeWaveformBars(modifier: Modifier = Modifier) {
             } else {
                 size.height * (0.16f + 0.14f * wave)
             }
-            val color = if (isPeak) Color(0xFFA78BFA) else Color(0xFF4C3C78)
+            val color = if (isPeak) Color(0xFFF472B6) else Color(0xFF5D3A78)
             drawRoundRect(
                 color = color,
                 topLeft = Offset(x = i * (barWidth + gap), y = centerY - h / 2f),

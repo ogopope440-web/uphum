@@ -47,31 +47,31 @@ val HumuShapes = Shapes(
 
 object HumuGradients {
     val background = Brush.verticalGradient(
-        colors = listOf(Color(0xFF070412), VoidMidnight, Color(0xFF05030D))
+        colors = listOf(Color(0xFF170D25), VoidMidnight, Color(0xFF0E0718))
     )
     val accent = Brush.linearGradient(
-        colors = listOf(ElectricViolet, NeonOrchid, HotMagenta)
+        colors = listOf(HotMagenta, ElectricViolet, NeonOrchid)
     )
     val micRing = Brush.sweepGradient(
         colors = listOf(
-            CyanSpark,
             RoseGlow,
+            HotMagenta,
+            ElectricViolet,
             NeonOrchid,
-            Color(0xFFC4B5FD),
-            CyanSpark
+            RoseGlow
         )
     )
     val coolAccent = Brush.linearGradient(
-        colors = listOf(Color(0xFF6366F1), CyanSpark)
+        colors = listOf(ElectricViolet, HotMagenta)
     )
     val warmCard = Brush.linearGradient(
-        colors = listOf(Color(0xFF1B1238), Color(0xFF0E0A20))
+        colors = listOf(Color(0xFF2A183D), Color(0xFF1B102A))
     )
     val heroScrim = Brush.verticalGradient(
         colors = listOf(
-            Color(0x2806040F),
-            Color(0x1006040F),
-            Color(0x8806040F),
+            Color(0x22120A1E),
+            Color(0x0E120A1E),
+            Color(0x99120A1E),
             VoidMidnight
         )
     )

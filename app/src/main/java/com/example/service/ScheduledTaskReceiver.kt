@@ -19,7 +19,7 @@ class ScheduledTaskReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != ACTION_FIRE_TASK) return
-        val title = intent.getStringExtra("title").orEmpty().ifBlank { "Humu Reminder" }
+        val title = intent.getStringExtra("title").orEmpty().ifBlank { "Raisa Reminder" }
         val detail = intent.getStringExtra("detail").orEmpty().ifBlank { "নির্ধারিত সময় হয়েছে!" }
         val taskId = intent.getStringExtra("task_id").orEmpty().hashCode()
 
@@ -27,7 +27,7 @@ class ScheduledTaskReceiver : BroadcastReceiver() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "Humu Scheduled Tasks",
+                "Raisa Scheduled Tasks",
                 NotificationManager.IMPORTANCE_HIGH
             )
             nm.createNotificationChannel(channel)

@@ -79,7 +79,7 @@ fun HistoryScreen(
                 .padding(horizontal = 18.dp, vertical = 14.dp)
         ) {
             Image(
-                painter = painterResource(id = R.drawable.humu_hero),
+                painter = painterResource(id = R.drawable.ic_humu_logo),
                 contentDescription = stringResource(R.string.cd_humu_portrait),
                 contentScale = ContentScale.Crop,
                 modifier = Modifier

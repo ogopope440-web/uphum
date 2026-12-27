@@ -166,7 +166,7 @@ fun ChatScreen(
             Spacer(Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Humu",
+                    text = "Raisa",
                     style = MaterialTheme.typography.titleLarge,
                     color = Color.White
                 )
@@ -285,7 +285,7 @@ fun ChatScreen(
                     message = msg,
                     onCopy = {
                         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                        cm?.setPrimaryClip(ClipData.newPlainText("Humu", msg.text))
+                        cm?.setPrimaryClip(ClipData.newPlainText("Raisa", msg.text))
                         Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
                     },
                     onReplay = { onSpeak(msg.text) }

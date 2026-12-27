@@ -187,7 +187,7 @@ fun SettingsScreen(
                 .padding(horizontal = 18.dp, vertical = 14.dp)
         ) {
             Image(
-                painter = painterResource(id = R.drawable.humu_hero),
+                painter = painterResource(id = R.drawable.ic_humu_logo),
                 contentDescription = stringResource(R.string.cd_humu_portrait),
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
@@ -293,13 +293,13 @@ fun SettingsScreen(
                 SettingsSwitchRow(
                     icon = Icons.Filled.Hearing,
                     title = "Listen when the app opens",
-                    subtitle = "Starts listening as soon as you open Humu",
+                    subtitle = "Starts listening as soon as you open Raisa",
                     checked = s.listenOnOpen,
                     onCheckedChange = onUpdateListenOnOpen
                 )
                 SettingsSwitchRow(
                     icon = Icons.Filled.Mic,
-                    title = "Hey Humu",
+                    title = "Hey Raisa",
                     subtitle = "Wakes up when you say it, even when the app is closed",
                     checked = s.heyHumuEnabled,
                     onCheckedChange = onUpdateHeyHumu
@@ -336,7 +336,7 @@ fun SettingsScreen(
             // 4. CONNECTIONS — exact Brain key & Voice keys cards matching screenshot
             SectionLabel("CONNECTIONS")
             Text(
-                text = "Humu talks and chats through your own keys. They are stored only on this phone. You can paste several keys separated by commas; they take turns if one hits its limit.",
+                text = "Raisa talks and chats through your own keys. They are stored only on this phone. You can paste several keys separated by commas; they take turns if one hits its limit.",
                 style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.5.sp, lineHeight = 21.sp),
                 color = TextSecondary,
                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)
@@ -473,8 +473,8 @@ fun SettingsScreen(
             SettingsGroupCard {
                 SettingsRowItem(
                     icon = Icons.Filled.AutoAwesome,
-                    title = "Humu Version",
-                    subtitle = "0.2.0 • Native Compose Rewrite",
+                    title = "Raisa Version",
+                    subtitle = "0.2.0 • Native Compose",
                     showChevron = false,
                     onClick = {}
                 )
@@ -923,8 +923,8 @@ private fun ApiKeyCard(
                 },
                 shape = RoundedCornerShape(30.dp),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = Color(0xFF0A0618),
-                    unfocusedContainerColor = Color(0xFF0A0618),
+                    focusedContainerColor = VoidMidnight,
+                    unfocusedContainerColor = VoidMidnight,
                     focusedBorderColor = NeonOrchid,
                     unfocusedBorderColor = BorderGlow,
                     focusedTextColor = Color.White,

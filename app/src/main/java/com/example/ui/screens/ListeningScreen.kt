@@ -118,7 +118,7 @@ fun ListeningScreen(
             }
             Spacer(Modifier.weight(1f))
             Text(
-                text = "Humu Live Voice",
+                text = "Raisa Live Voice",
                 style = MaterialTheme.typography.titleLarge,
                 color = Color.White
             )

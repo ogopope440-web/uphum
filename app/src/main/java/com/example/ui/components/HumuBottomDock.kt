@@ -111,7 +111,7 @@ fun HumuBottomDock(
             )
         }
 
-        // Floating glowing purple 3D planet orb with crisp amber ring
+        // Floating glowing amethyst-sakura 3D planet orb with soft rose-pink ring
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
@@ -119,7 +119,7 @@ fun HumuBottomDock(
                 .offset(y = 0.dp)
                 .size(76.dp)
                 .clip(CircleShape)
-                .background(Color(0xFF0A0618))
+                .background(Color(0xFF150B22))
                 .border(3.dp, AmberNav, CircleShape)
                 .clickable(onClick = onOrbClick)
                 .testTag("dock_voice_orb")
@@ -130,10 +130,10 @@ fun HumuBottomDock(
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            Color(0xFFF3ECFF),
-                            Color(0xFFB594FF),
-                            Color(0xFF7C4DFF),
-                            Color(0xFF4C1D95)
+                            Color(0xFFFFF1F8),
+                            Color(0xFFF5B5DC),
+                            Color(0xFFB565FF),
+                            Color(0xFF5B218A)
                         ),
                         center = Offset(center.x - r * 0.28f, center.y - r * 0.28f),
                         radius = r * 1.45f

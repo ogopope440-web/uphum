@@ -25,7 +25,7 @@ object KeyTester {
                 connectTimeout = 10_000
                 readTimeout = 10_000
                 setRequestProperty("x-goog-api-key", clean)
-                setRequestProperty("User-Agent", "HumuAssistant/1.0")
+                setRequestProperty("User-Agent", "RaisaAssistant/1.0")
             }
             val code = conn.responseCode
             when (code) {
@@ -54,7 +54,7 @@ object KeyTester {
                 connectTimeout = 10_000
                 readTimeout = 10_000
                 setRequestProperty("Authorization", "Bearer $clean")
-                setRequestProperty("User-Agent", "HumuAssistant/1.0")
+                setRequestProperty("User-Agent", "RaisaAssistant/1.0")
             }
             val code = conn.responseCode
             when (code) {

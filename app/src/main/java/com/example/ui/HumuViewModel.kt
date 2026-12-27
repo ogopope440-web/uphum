@@ -231,7 +231,7 @@ class HumuViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     "build_website" -> {
                         val websitePrompt = response.target.ifBlank { userMsg.text }
-                        val projName = response.extra.ifBlank { "Humu Web App" }
+                        val projName = response.extra.ifBlank { "Raisa Web App" }
                         toolNote = "Building \"$projName\" in Forge"
                         _uiState.update { it.copy(navigateEvent = "forge") }
                         buildForgeProject(prompt = websitePrompt, newProjectName = projName)
@@ -622,7 +622,7 @@ class HumuViewModel(application: Application) : AndroidViewModel(application) {
         val task = ScheduledTask(
             id = UUID.randomUUID().toString(),
             type = type,
-            title = title.ifBlank { "Humu Reminder" },
+            title = title.ifBlank { "Raisa Reminder" },
             detail = detail.ifBlank { title },
             triggerAtMillis = triggerAt
         )
@@ -752,9 +752,9 @@ class HumuViewModel(application: Application) : AndroidViewModel(application) {
 
     fun testVoiceOutput() {
         val sample = if (_uiState.value.settings.languageMode == LanguageMode.ENGLISH) {
-            "Hello, I am Humu. My voice is ready."
+            "Hello, I am Raisa. My voice is ready."
         } else {
-            "হ্যালো, আমি হুমু। আমার ভয়েস এখন প্রস্তুত আছে।"
+            "হ্যালো, আমি রাইসা। আমার ভয়েস এখন প্রস্তুত আছে।"
         }
         speakText(sample)
         _uiState.update { it.copy(connectionCheckMessage = "Playing sample voice output…") }

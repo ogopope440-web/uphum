@@ -103,7 +103,7 @@ enum class ResponseStyle(val label: String, val instruction: String) {
 
 @Serializable
 data class HumuSettings(
-    val assistantName: String = "Humu",
+    val assistantName: String = "Raisa",
     val userName: String = "RAKIB MAHMUD",
     val personaMode: PersonaMode = PersonaMode.PROFESSIONAL,
     val languageMode: LanguageMode = LanguageMode.ALWAYS_BANGLA,
