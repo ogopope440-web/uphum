@@ -25,11 +25,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up JDK 17
+      - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
@@ -37,15 +37,28 @@ jobs:
           packages: 'platforms;android-36'
 
       - name: Accept Android SDK licenses
-        run: yes | sdkmanager --licenses > /dev/null || true
+        run: yes | sdkmanager --licenses > /dev/null 2>&1 || true
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Ensure google-services.json exists
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ ! -f "app/google-services.json" ] && [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+            echo "Restored app/google-services.json from GitHub secret."
+          fi
+          if [ ! -f "app/google-services.json" ]; then
+            echo "::error::app/google-services.json is missing! Commit app/google-services.json or add it as a GOOGLE_SERVICES_JSON repository secret."
+            exit 1
+          fi
+
       - name: Prepare signing keystore
         run: |
           if [ -f "debug.keystore.base64" ]; then
-            base64 --decode debug.keystore.base64 > debug.keystore
+            tr -d '\r\n ' < debug.keystore.base64 | base64 --decode > debug.keystore
             echo "Decoded debug.keystore from debug.keystore.base64"
           elif [ ! -f "debug.keystore" ]; then
             keytool -genkeypair -v \
@@ -60,12 +73,20 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
             echo "Generated fallback debug.keystore"
           fi
+          keytool -list -keystore debug.keystore -storepass android >/dev/null
+          echo "Signing keystore verified OK"
 
       - name: Make gradlew executable
-        run: chmod +x gradlew
+        run: |
+          sed -i 's/\r$//' gradlew
+          chmod +x gradlew
 
       - name: Build Release APK
-        run: ./gradlew :app:assembleRelease --no-daemon --stacktrace
+        run: |
+          java -version
+          echo "ANDROID_HOME=${ANDROID_HOME:-unset}"
+          echo "ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-unset}"
+          ./gradlew :app:assembleRelease --no-daemon --stacktrace -Dorg.gradle.jvmargs="-Xmx4096m -Dfile.encoding=UTF-8"
 
       - name: Prepare release APK file
         id: apk
@@ -75,24 +96,17 @@ jobs:
             APK_SRC=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
           fi
           if [ -z "$APK_SRC" ] || [ ! -f "$APK_SRC" ]; then
-            echo "ERROR: Release APK not found!"
+            echo "::error::Release APK not found under app/build/outputs/apk/release/"
             exit 1
           fi
 
           VERSION_NAME=$(grep -oE 'versionName\s*=\s*"[^"]+"' app/build.gradle.kts | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/')
           VERSION_NAME="${VERSION_NAME:-0.2.0}"
+          OUT_APK="Raisa-latest.apk"
 
-          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
-            TAG_NAME="${GITHUB_REF_NAME}"
-          else
-            TAG_NAME="v${VERSION_NAME}-b${GITHUB_RUN_NUMBER}"
-          fi
-
-          OUT_APK="Raisa-${TAG_NAME}.apk"
           cp "$APK_SRC" "$OUT_APK"
           ls -lh "$OUT_APK"
 
-          echo "tag_name=${TAG_NAME}" >> "$GITHUB_OUTPUT"
           echo "apk_path=${OUT_APK}" >> "$GITHUB_OUTPUT"
           echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
 
@@ -103,25 +117,69 @@ jobs:
           path: ${{ steps.apk.outputs.apk_path }}
           retention-days: 30
 
-      - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ steps.apk.outputs.tag_name }}
-          name: "Raisa ${{ steps.apk.outputs.tag_name }}"
-          body: |
-            Automated Android Release APK built by GitHub Actions.
-
-            - **App:** Raisa
-            - **Version:** ${{ steps.apk.outputs.version_name }}
-            - **Build:** #${{ github.run_number }}
-            - **Commit:** ${{ github.sha }}
-          files: ${{ steps.apk.outputs.apk_path }}
-          fail_on_unmatched_files: true
-          draft: false
-          prerelease: false
-          make_latest: "true"
+      - name: Publish GitHub Release (replace old APK with new)
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          APK_PATH: ${{ steps.apk.outputs.apk_path }}
+          VERSION_NAME: ${{ steps.apk.outputs.version_name }}
+        run: |
+          set -e
+          TAG_NAME="latest"
+          TITLE="Raisa v${VERSION_NAME} (Build #${GITHUB_RUN_NUMBER})"
+          NOTES=$(cat <<EOF
+          Automated Android Release APK built by GitHub Actions.
+
+          - **App:** Raisa
+          - **Version:** ${VERSION_NAME}
+          - **Build:** #${GITHUB_RUN_NUMBER}
+          - **Commit:** ${GITHUB_SHA}
+          EOF
+          )
+
+          # Point 'latest' tag to this exact commit (does not match 'v*' trigger, so no loop)
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -f "$TAG_NAME" "$GITHUB_SHA"
+          git push origin "refs/tags/${TAG_NAME}" --force
+
+          # Delete previous auto-generated build releases (v*-b*) so old APKs are removed
+          gh release list --limit 100 --json tagName --jq '.[] | select(.tagName | test("^v.*-b[0-9]+$")) | .tagName' | while IFS= read -r old_tag; do
+            [ -z "$old_tag" ] && continue
+            echo "Removing old auto-release: $old_tag"
+            gh release delete "$old_tag" --cleanup-tag --yes || true
+          done
+
+          # Replace old APK inside the 'latest' release with the brand-new APK
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            gh release view "$TAG_NAME" --json assets --jq '.assets[].name' | while IFS= read -r asset; do
+              [ -z "$asset" ] && continue
+              echo "Removing old APK asset: $asset"
+              gh release delete-asset "$TAG_NAME" "$asset" --yes || true
+            done
+            gh release edit "$TAG_NAME" \
+              --title "$TITLE" \
+              --notes "$NOTES" \
+              --draft=false \
+              --prerelease=false \
+              --latest
+            gh release upload "$TAG_NAME" "$APK_PATH" --clobber
+          else
+            gh release create "$TAG_NAME" "$APK_PATH" \
+              --title "$TITLE" \
+              --notes "$NOTES" \
+              --draft=false \
+              --prerelease=false \
+              --latest
+          fi
+
+          # Confirm the new APK is attached in Releases
+          ASSET_COUNT=$(gh release view "$TAG_NAME" --json assets --jq '.assets | length')
+          echo "Published release assets count: $ASSET_COUNT"
+          gh release view "$TAG_NAME" --json assets --jq '.assets[] | "\(.name) (\(.size) bytes)"'
+          if [ "$ASSET_COUNT" -lt 1 ]; then
+            echo "::error::Release was published without an APK asset!"
+            exit 1
+          fi
 
       - name: Clean up decoded keystore
         if: always()
