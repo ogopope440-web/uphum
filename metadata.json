@@ -1,0 +1,6 @@
+{
+  "name": "Humu",
+  "description": "A bilingual Bangla and English AI voice assistant with chat, multimodal photo analysis, live two-way voice translator, phone control tools, away mode monitor, and Forge HTML web app builder.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
