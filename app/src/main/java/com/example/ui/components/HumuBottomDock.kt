@@ -1,6 +1,5 @@
 package com.example.ui.components
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -33,7 +32,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -111,7 +109,7 @@ fun HumuBottomDock(
             )
         }
 
-        // Floating glowing amethyst-sakura 3D planet orb with soft rose-pink ring
+        // Floating glowing animated cyan-and-gold energy orb with matching luminous ring
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
@@ -119,29 +117,28 @@ fun HumuBottomDock(
                 .offset(y = 0.dp)
                 .size(76.dp)
                 .clip(CircleShape)
-                .background(Color(0xFF150B22))
-                .border(3.dp, AmberNav, CircleShape)
+                .background(Color.Black)
+                .border(
+                    width = 2.5.dp,
+                    brush = Brush.sweepGradient(
+                        colors = listOf(
+                            Color(0xFF22D3EE),
+                            Color(0xFFFF7A18),
+                            Color(0xFFFFC83D),
+                            Color(0xFF22D3EE)
+                        )
+                    ),
+                    shape = CircleShape
+                )
                 .clickable(onClick = onOrbClick)
                 .testTag("dock_voice_orb")
         ) {
-            Canvas(modifier = Modifier.size(62.dp)) {
-                val r = size.minDimension / 2f
-                val center = Offset(size.width / 2f, size.height / 2f)
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            Color(0xFFFFF1F8),
-                            Color(0xFFF5B5DC),
-                            Color(0xFFB565FF),
-                            Color(0xFF5B218A)
-                        ),
-                        center = Offset(center.x - r * 0.28f, center.y - r * 0.28f),
-                        radius = r * 1.45f
-                    ),
-                    radius = r,
-                    center = center
-                )
-            }
+            AnimatedOrbMedia(
+                contentDescription = "Open Raisa Live Voice",
+                modifier = Modifier
+                    .size(70.dp)
+                    .clip(CircleShape)
+            )
         }
     }
 }

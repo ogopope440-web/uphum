@@ -1,24 +1,18 @@
 package com.example.ui.components
 
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.Psychology
-import androidx.compose.material.icons.filled.VolumeUp
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -27,41 +21,40 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.data.VoiceOrbState
-import com.example.ui.theme.CyanSpark
-import com.example.ui.theme.ElectricViolet
-import com.example.ui.theme.HotMagenta
-import com.example.ui.theme.NeonOrchid
+
+private val OrbCyanGlow = Color(0xFF22D3EE)
+private val OrbAmberGlow = Color(0xFFFF7A18)
+private val OrbGoldGlow = Color(0xFFFFC83D)
 
 @Composable
 fun VoiceOrb(
     state: VoiceOrbState,
-    size: Dp = 180.dp,
+    size: Dp = 240.dp,
     tag: String = "listening_planet",
     onClick: () -> Unit = {}
 ) {
     val infinite = rememberInfiniteTransition(label = "voice_orb")
 
     val pulse by infinite.animateFloat(
-        initialValue = 0.92f,
+        initialValue = 0.96f,
         targetValue = when (state) {
-            VoiceOrbState.LISTENING -> 1.14f
-            VoiceOrbState.SPEAKING -> 1.18f
-            VoiceOrbState.THINKING -> 1.06f
-            VoiceOrbState.IDLE -> 1.02f
+            VoiceOrbState.LISTENING -> 1.07f
+            VoiceOrbState.SPEAKING -> 1.09f
+            VoiceOrbState.THINKING -> 1.04f
+            VoiceOrbState.IDLE -> 1.01f
         },
         animationSpec = infiniteRepeatable(
             animation = tween(
                 durationMillis = when (state) {
-                    VoiceOrbState.LISTENING -> 650
-                    VoiceOrbState.SPEAKING -> 500
-                    VoiceOrbState.THINKING -> 900
-                    VoiceOrbState.IDLE -> 2200
+                    VoiceOrbState.LISTENING -> 750
+                    VoiceOrbState.SPEAKING -> 560
+                    VoiceOrbState.THINKING -> 1000
+                    VoiceOrbState.IDLE -> 2400
                 },
                 easing = FastOutSlowInEasing
             ),
@@ -70,119 +63,79 @@ fun VoiceOrb(
         label = "pulse"
     )
 
-    val ringRotation by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(
-                durationMillis = when (state) {
-                    VoiceOrbState.THINKING -> 2400
-                    VoiceOrbState.LISTENING -> 4200
-                    VoiceOrbState.SPEAKING -> 3200
-                    VoiceOrbState.IDLE -> 12000
-                },
-                easing = LinearEasing
-            )
-        ),
-        label = "rotation"
-    )
+    val haloColor = when (state) {
+        VoiceOrbState.IDLE -> OrbCyanGlow
+        VoiceOrbState.LISTENING -> OrbCyanGlow
+        VoiceOrbState.THINKING -> OrbGoldGlow
+        VoiceOrbState.SPEAKING -> OrbAmberGlow
+    }
 
-    val primaryGlow = when (state) {
-        VoiceOrbState.IDLE -> ElectricViolet
-        VoiceOrbState.LISTENING -> NeonOrchid
-        VoiceOrbState.THINKING -> CyanSpark
-        VoiceOrbState.SPEAKING -> HotMagenta
+    val haloSecondary = when (state) {
+        VoiceOrbState.IDLE -> OrbAmberGlow
+        VoiceOrbState.LISTENING -> OrbGoldGlow
+        VoiceOrbState.THINKING -> OrbCyanGlow
+        VoiceOrbState.SPEAKING -> OrbCyanGlow
     }
 
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-            .size(size)
-            .clip(CircleShape)
+            .size(size * 1.18f)
             .clickable(onClick = onClick)
             .testTag(tag)
     ) {
+        // Ambient reactive outer aura behind the spinning energy orb
         Canvas(modifier = Modifier.fillMaxSize()) {
             val center = Offset(this.size.width / 2f, this.size.height / 2f)
-            val baseRadius = this.size.minDimension / 2f
-
-            // Outer ambient halo
+            val maxR = this.size.minDimension / 2f
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        primaryGlow.copy(alpha = 0.45f),
-                        primaryGlow.copy(alpha = 0.14f),
+                        haloColor.copy(alpha = if (state == VoiceOrbState.IDLE) 0.30f else 0.48f),
+                        haloSecondary.copy(alpha = if (state == VoiceOrbState.IDLE) 0.14f else 0.22f),
                         Color.Transparent
                     ),
                     center = center,
-                    radius = baseRadius * pulse
+                    radius = maxR * (0.94f + (pulse - 0.96f) * 0.4f)
                 ),
-                radius = baseRadius * pulse,
-                center = center
-            )
-
-            // Rotating neon orbital ring 1
-            rotate(degrees = ringRotation, pivot = center) {
-                drawArc(
-                    brush = Brush.sweepGradient(
-                        colors = listOf(
-                            Color.Transparent,
-                            primaryGlow.copy(alpha = 0.9f),
-                            CyanSpark.copy(alpha = 0.7f),
-                            Color.Transparent
-                        ),
-                        center = center
-                    ),
-                    startAngle = 0f,
-                    sweepAngle = 290f,
-                    useCenter = false,
-                    topLeft = Offset(center.x - baseRadius * 0.78f, center.y - baseRadius * 0.78f),
-                    size = androidx.compose.ui.geometry.Size(baseRadius * 1.56f, baseRadius * 1.56f),
-                    style = Stroke(width = baseRadius * 0.045f)
-                )
-            }
-
-            // Counter-rotating ring 2
-            rotate(degrees = -ringRotation * 0.65f, pivot = center) {
-                drawArc(
-                    color = HotMagenta.copy(alpha = 0.45f),
-                    startAngle = 40f,
-                    sweepAngle = 150f,
-                    useCenter = false,
-                    topLeft = Offset(center.x - baseRadius * 0.66f, center.y - baseRadius * 0.66f),
-                    size = androidx.compose.ui.geometry.Size(baseRadius * 1.32f, baseRadius * 1.32f),
-                    style = Stroke(width = baseRadius * 0.025f)
-                )
-            }
-
-            // Core glowing planet sphere
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        Color(0xFFFDF2FF),
-                        primaryGlow,
-                        Color(0xFF3B0764),
-                        Color(0xFF140529)
-                    ),
-                    center = Offset(center.x - baseRadius * 0.14f, center.y - baseRadius * 0.14f),
-                    radius = baseRadius * 0.64f
-                ),
-                radius = baseRadius * 0.54f * (0.95f + (pulse - 0.92f) * 0.35f),
+                radius = maxR * (0.94f + (pulse - 0.96f) * 0.4f),
                 center = center
             )
         }
 
-        val icon = when (state) {
-            VoiceOrbState.IDLE -> Icons.Filled.Mic
-            VoiceOrbState.LISTENING -> Icons.Filled.GraphicEq
-            VoiceOrbState.THINKING -> Icons.Filled.Psychology
-            VoiceOrbState.SPEAKING -> Icons.Filled.VolumeUp
+        // Premium animated spinning cyan-and-gold sphere core
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(size)
+                .graphicsLayer {
+                    scaleX = pulse
+                    scaleY = pulse
+                }
+                .clip(CircleShape)
+                .background(Color.Black)
+        ) {
+            AnimatedOrbMedia(
+                contentDescription = "Raisa animated voice orb (${state.name})",
+                modifier = Modifier.fillMaxSize()
+            )
+            // Soft outer feathered vignette so the black orb blends smoothly into the dark screen
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val center = Offset(this.size.width / 2f, this.size.height / 2f)
+                val r = this.size.minDimension / 2f
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        0.00f to Color.Transparent,
+                        0.76f to Color.Transparent,
+                        0.93f to Color(0x880B0614),
+                        1.00f to Color(0xEB0B0614),
+                        center = center,
+                        radius = r
+                    ),
+                    radius = r,
+                    center = center
+                )
+            }
         }
-        Icon(
-            imageVector = icon,
-            contentDescription = state.name,
-            tint = Color.White,
-            modifier = Modifier.size(size * 0.24f)
-        )
     }
 }
