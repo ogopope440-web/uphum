@@ -155,6 +155,9 @@ private fun HumuAppRoot(viewModel: HumuViewModel = viewModel()) {
             }
 
             composable<ListeningRoute> {
+                androidx.compose.runtime.DisposableEffect(Unit) {
+                    onDispose { viewModel.onLiveScreenClosed() }
+                }
                 ListeningScreen(
                     uiState = uiState,
                     onStartListening = { viewModel.startVoiceListening(forLiveScreen = true) },

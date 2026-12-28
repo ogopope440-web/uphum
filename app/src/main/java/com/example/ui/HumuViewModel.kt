@@ -1,10 +1,13 @@
 package com.example.ui
 
+import android.Manifest
 import android.app.Application
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Log
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.ai.HumuAiEngine
@@ -24,13 +27,16 @@ import com.example.data.TranslationTurn
 import com.example.data.TranslatorLang
 import com.example.data.VoiceOrbState
 import com.example.data.parseApiKeys
+import android.speech.SpeechRecognizer
 import com.example.service.NotificationBridge
+import com.example.service.RaisaBackgroundService
 import com.example.service.TaskScheduler
 import com.example.tools.PhoneTools
 import com.example.tools.SpeechHelper
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -76,6 +82,7 @@ data class HumuUiState(
     val isTestingVoiceKey: Boolean = false,
     val voiceKeyStatus: String? = null,
     val voiceKeyOk: Boolean? = null,
+    val isBackgroundListening: Boolean = false,
     val navigateEvent: String? = null
 )
 
@@ -88,6 +95,10 @@ class HumuViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _uiState = MutableStateFlow(HumuUiState())
     val uiState: StateFlow<HumuUiState> = _uiState.asStateFlow()
+
+    private var continuousLiveMode = false
+    private var liveListenRetryJob: kotlinx.coroutines.Job? = null
+    private var bgAutoStarted = false
 
     init {
         speechHelper.onSpeakingChanged = { speaking ->
@@ -102,6 +113,19 @@ class HumuViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
+        // Automatically resume listening after Raisa finishes speaking in continuous Live Voice mode!
+        speechHelper.onSpeechCompleted = {
+            if (continuousLiveMode && !_uiState.value.voiceMuted) {
+                liveListenRetryJob?.cancel()
+                liveListenRetryJob = viewModelScope.launch {
+                    delay(380L)
+                    if (continuousLiveMode && _uiState.value.voiceState != VoiceOrbState.THINKING) {
+                        startVoiceListening(forLiveScreen = true)
+                    }
+                }
+            }
+        }
+
         NotificationBridge.onIncoming = { notif ->
             if (_uiState.value.settings.awayModeEnabled) {
                 logAwayEvent(notif)
@@ -109,7 +133,24 @@ class HumuViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         viewModelScope.launch {
-            store.settingsFlow.collect { s -> _uiState.update { it.copy(settings = s) } }
+            RaisaBackgroundService.isRunning.collect { running ->
+                _uiState.update { it.copy(isBackgroundListening = running) }
+            }
+        }
+
+        viewModelScope.launch {
+            store.settingsFlow.collect { s ->
+                _uiState.update { it.copy(settings = s) }
+                if (!bgAutoStarted) {
+                    bgAutoStarted = true
+                    if (s.heyHumuEnabled &&
+                        ContextCompat.checkSelfPermission(appContext, Manifest.permission.RECORD_AUDIO) ==
+                        PackageManager.PERMISSION_GRANTED
+                    ) {
+                        RaisaBackgroundService.start(appContext)
+                    }
+                }
+            }
         }
         viewModelScope.launch {
             store.historyFlow.collect { h -> _uiState.update { it.copy(history = h) } }
@@ -280,12 +321,22 @@ class HumuViewModel(application: Application) : AndroidViewModel(application) {
 
                 if ((state.settings.voiceRepliesEnabled || fromVoice) && !state.voiceMuted) {
                     speechHelper.speak(
-                        response.reply,
+                        text = response.reply,
                         volume = state.settings.voiceVolume,
-                        speed = state.settings.speechSpeed
+                        speed = state.settings.speechSpeed,
+                        voiceLabel = state.settings.preferredVoice,
+                        brainKeysRaw = state.settings.brainKeysRaw,
+                        liveVoiceModel = state.settings.liveVoiceModel
                     )
                 } else if (fromVoice) {
                     _uiState.update { it.copy(voiceState = VoiceOrbState.IDLE) }
+                    if (continuousLiveMode && !state.voiceMuted) {
+                        liveListenRetryJob?.cancel()
+                        liveListenRetryJob = viewModelScope.launch {
+                            delay(450L)
+                            if (continuousLiveMode) startVoiceListening(forLiveScreen = true)
+                        }
+                    }
                 }
             } catch (e: TimeoutCancellationException) {
                 Log.e(TAG, "Chat timed out", e)
@@ -363,7 +414,12 @@ class HumuViewModel(application: Application) : AndroidViewModel(application) {
             LanguageMode.ENGLISH -> "en-US"
             else -> "bn-BD"
         }
-        speechHelper.stopSpeaking()
+        liveListenRetryJob?.cancel()
+        if (forLiveScreen) {
+            continuousLiveMode = true
+            RaisaBackgroundService.setPausedForForeground(true)
+        }
+        speechHelper.stopSpeaking(notifyComplete = false)
         _uiState.update {
             it.copy(
                 voiceState = VoiceOrbState.LISTENING,
@@ -385,30 +441,62 @@ class HumuViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 sendChatMessage(transcript, fromVoice = forLiveScreen)
             },
-            onError = { err ->
-                _uiState.update {
-                    it.copy(
-                        voiceState = VoiceOrbState.IDLE,
-                        voiceError = err
+            onError = { err, code ->
+                val retryable = continuousLiveMode && forLiveScreen && (
+                    code == SpeechRecognizer.ERROR_NO_MATCH ||
+                        code == SpeechRecognizer.ERROR_SPEECH_TIMEOUT ||
+                        code == SpeechRecognizer.ERROR_RECOGNIZER_BUSY
                     )
+                if (retryable) {
+                    liveListenRetryJob?.cancel()
+                    liveListenRetryJob = viewModelScope.launch {
+                        delay(if (code == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) 900L else 350L)
+                        if (continuousLiveMode && _uiState.value.voiceState != VoiceOrbState.SPEAKING &&
+                            _uiState.value.voiceState != VoiceOrbState.THINKING
+                        ) {
+                            startVoiceListening(forLiveScreen = true)
+                        }
+                    }
+                } else {
+                    _uiState.update {
+                        it.copy(
+                            voiceState = VoiceOrbState.IDLE,
+                            voiceError = err
+                        )
+                    }
                 }
             }
         )
     }
 
     fun stopVoiceListening() {
+        continuousLiveMode = false
+        liveListenRetryJob?.cancel()
         speechHelper.stopListening()
-        speechHelper.stopSpeaking()
+        speechHelper.stopSpeaking(notifyComplete = false)
+        RaisaBackgroundService.setPausedForForeground(false)
         _uiState.update { it.copy(voiceState = VoiceOrbState.IDLE) }
     }
 
+    fun onLiveScreenClosed() {
+        if (continuousLiveMode) {
+            stopVoiceListening()
+        } else {
+            RaisaBackgroundService.setPausedForForeground(false)
+        }
+    }
+
     fun speakText(text: String, localeTag: String? = null) {
+        val s = _uiState.value.settings
         if (!_uiState.value.voiceMuted) {
             speechHelper.speak(
-                text,
+                text = text,
                 localeTag = localeTag,
-                volume = _uiState.value.settings.voiceVolume,
-                speed = _uiState.value.settings.speechSpeed
+                volume = s.voiceVolume,
+                speed = s.speechSpeed,
+                voiceLabel = s.preferredVoice,
+                brainKeysRaw = s.brainKeysRaw,
+                liveVoiceModel = s.liveVoiceModel
             )
         }
     }
@@ -521,7 +609,7 @@ class HumuViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.update { it.copy(translatorListeningMe = null) }
                 translateAndSpeak(spoken, fromMe)
             },
-            onError = { err ->
+            onError = { err, _ ->
                 _uiState.update { it.copy(translatorListeningMe = null, translatorError = err) }
             }
         )
@@ -560,10 +648,13 @@ class HumuViewModel(application: Application) : AndroidViewModel(application) {
                 store.saveTranslationTurns(updated)
                 _uiState.update { it.copy(isTranslating = false) }
                 speechHelper.speak(
-                    res.translatedText,
+                    text = res.translatedText,
                     localeTag = targetLang.localeTag,
                     volume = st.settings.voiceVolume,
-                    speed = st.settings.speechSpeed
+                    speed = st.settings.speechSpeed,
+                    voiceLabel = st.settings.preferredVoice,
+                    brainKeysRaw = st.settings.brainKeysRaw,
+                    liveVoiceModel = st.settings.liveVoiceModel
                 )
             } catch (e: TimeoutCancellationException) {
                 Log.e(TAG, "Translation timed out", e)
@@ -660,7 +751,14 @@ class HumuViewModel(application: Application) : AndroidViewModel(application) {
     fun updateVoiceReplies(enabled: Boolean) = updateSettings { it.copy(voiceRepliesEnabled = enabled) }
     fun updateVoiceVolume(volume: Float) = updateSettings { it.copy(voiceVolume = volume.coerceIn(0f, 1f)) }
     fun updateListenOnOpen(enabled: Boolean) = updateSettings { it.copy(listenOnOpen = enabled) }
-    fun updateHeyHumu(enabled: Boolean) = updateSettings { it.copy(heyHumuEnabled = enabled) }
+    fun updateHeyHumu(enabled: Boolean) {
+        updateSettings { it.copy(heyHumuEnabled = enabled) }
+        if (enabled) {
+            RaisaBackgroundService.start(appContext)
+        } else {
+            RaisaBackgroundService.stop(appContext)
+        }
+    }
     fun updateBrainModel(model: String) = updateSettings { it.copy(brainModel = model) }
 
     fun saveBrainKeys(raw: String) {

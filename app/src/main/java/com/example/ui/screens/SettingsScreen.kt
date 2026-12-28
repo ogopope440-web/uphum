@@ -4,8 +4,11 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -105,16 +108,15 @@ import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.VoidMidnight
 
 private val voiceOptions = listOf(
-    "Zephyr - Bright",
-    "Kore - Warm",
-    "Aoede - Soft",
-    "Puck - Playful",
-    "Charon - Calm",
-    "Fenrir - Deep"
+    "Aoede - Soft Female",
+    "Kore - Warm Female",
+    "Zephyr - Bright Female",
+    "Leda - Gentle Female",
+    "Autonoe - Sweet Female"
 )
 
 private val liveVoiceModels = listOf(
-    "Auto - always the newest",
+    "Auto - Natural Female (Gemini TTS)",
     "Device Natural TTS",
     "Standard Bilingual TTS"
 )
@@ -297,12 +299,46 @@ fun SettingsScreen(
                     checked = s.listenOnOpen,
                     onCheckedChange = onUpdateListenOnOpen
                 )
+                val bgPermLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.RequestMultiplePermissions()
+                ) { grants ->
+                    if (grants[Manifest.permission.RECORD_AUDIO] == true) {
+                        onUpdateHeyHumu(true)
+                    }
+                }
                 SettingsSwitchRow(
                     icon = Icons.Filled.Mic,
-                    title = "Hey Raisa",
-                    subtitle = "Wakes up when you say it, even when the app is closed",
+                    title = "Hey Raisa (Background)",
+                    subtitle = if (uiState.isBackgroundListening) {
+                        "Active • listening in background (say \"রাইসা\")"
+                    } else {
+                        "Wakes up when you say \"Raisa\", even when app is closed"
+                    },
                     checked = s.heyHumuEnabled,
-                    onCheckedChange = onUpdateHeyHumu
+                    onCheckedChange = { enable ->
+                        if (enable) {
+                            val hasMic = ContextCompat.checkSelfPermission(
+                                context,
+                                Manifest.permission.RECORD_AUDIO
+                            ) == PackageManager.PERMISSION_GRANTED
+                            val needsNotif = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                ContextCompat.checkSelfPermission(
+                                    context,
+                                    Manifest.permission.POST_NOTIFICATIONS
+                                ) != PackageManager.PERMISSION_GRANTED
+                            if (hasMic && !needsNotif) {
+                                onUpdateHeyHumu(true)
+                            } else {
+                                val perms = buildList {
+                                    if (!hasMic) add(Manifest.permission.RECORD_AUDIO)
+                                    if (needsNotif) add(Manifest.permission.POST_NOTIFICATIONS)
+                                }.toTypedArray()
+                                bgPermLauncher.launch(perms)
+                            }
+                        } else {
+                            onUpdateHeyHumu(false)
+                        }
+                    }
                 )
                 SettingsRowItem(
                     icon = Icons.Filled.Layers,

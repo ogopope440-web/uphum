@@ -116,8 +116,8 @@ data class HumuSettings(
     val awayModeEnabled: Boolean = false,
     val awayReason: String = "একটু বাইরে গেছেন",
     val awayStartedAt: Long = 0L,
-    val preferredVoice: String = "Zephyr - Bright",
-    val liveVoiceModel: String = "Auto - always the newest",
+    val preferredVoice: String = "Aoede - Soft Female",
+    val liveVoiceModel: String = "Auto - Natural Female (Gemini TTS)",
     val brainModel: String = "gemini-3.5-flash-lite",
     val brainKeysRaw: String = "",
     val voiceKeysRaw: String = ""
