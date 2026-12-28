@@ -162,10 +162,35 @@ enum class VoiceOrbState {
     IDLE, LISTENING, THINKING, SPEAKING
 }
 
+data class GeminiFemaleVoice(
+    val name: String,
+    val style: String,
+    val label: String = "$name - $style Female"
+)
+
+object GeminiFemaleVoices {
+    val all: List<GeminiFemaleVoice> = listOf(
+        GeminiFemaleVoice("Aoede", "Breezy"),
+        GeminiFemaleVoice("Kore", "Firm"),
+        GeminiFemaleVoice("Leda", "Youthful"),
+        GeminiFemaleVoice("Zephyr", "Bright"),
+        GeminiFemaleVoice("Callirrhoe", "Easy-going"),
+        GeminiFemaleVoice("Autonoe", "Cheerful"),
+        GeminiFemaleVoice("Despina", "Smooth"),
+        GeminiFemaleVoice("Erinome", "Clear"),
+        GeminiFemaleVoice("Laomedeia", "Upbeat"),
+        GeminiFemaleVoice("Achernar", "Soft"),
+        GeminiFemaleVoice("Gacrux", "Mature"),
+        GeminiFemaleVoice("Pulcherrima", "Forward"),
+        GeminiFemaleVoice("Sulafat", "Warm"),
+        GeminiFemaleVoice("Vindemiatrix", "Gentle")
+    )
+}
+
 @Serializable
 data class AssistantActionResponse(
     val reply: String,
-    val action: String = "none", // none | open_app | alarm | timer | flashlight | call | whatsapp | sms | settings | youtube | open_url | open_translator | start_away | stop_away | schedule_task | build_website | device_info
+    val action: String = "none", // none | open_app | alarm | timer | flashlight | call | whatsapp | sms | settings | youtube | open_url | volume | open_translator | start_away | stop_away | schedule_task | build_website | device_info
     val target: String = "",
     val extra: String = "",
     val hour: Int = -1,

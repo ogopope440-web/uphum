@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -42,6 +43,7 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.SentimentSatisfied
 import androidx.compose.material.icons.filled.Speed
@@ -68,8 +70,10 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -89,7 +93,11 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
+import com.example.data.GeminiFemaleVoices
 import com.example.data.LanguageMode
 import com.example.data.PersonaMode
 import com.example.data.ResponseStyle
@@ -107,18 +115,9 @@ import com.example.ui.theme.SwitchTrackOff
 import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.VoidMidnight
 
-private val voiceOptions = listOf(
-    "Aoede - Soft Female",
-    "Kore - Warm Female",
-    "Zephyr - Bright Female",
-    "Leda - Gentle Female",
-    "Autonoe - Sweet Female"
-)
-
 private val liveVoiceModels = listOf(
     "Auto - Natural Female (Gemini TTS)",
-    "Device Natural TTS",
-    "Standard Bilingual TTS"
+    "Device Natural TTS"
 )
 
 private val speedOptions = listOf(0.75f, 0.90f, 1.00f, 1.15f, 1.30f, 1.50f)
@@ -149,9 +148,11 @@ fun SettingsScreen(
     onSaveAndTestVoiceKeys: (String) -> Unit,
     onCheckConnection: () -> Unit,
     onTestVoice: () -> Unit,
+    onPreviewVoice: (String) -> Unit,
     onClearConnectionMessage: () -> Unit
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val s = uiState.settings
 
     var showNameDialog by remember { mutableStateOf(false) }
@@ -163,16 +164,34 @@ fun SettingsScreen(
     var showSpeedDialog by remember { mutableStateOf(false) }
     var showVolumeDialog by remember { mutableStateOf(false) }
     var showBrainModelDialog by remember { mutableStateOf(false) }
+    var permRefreshKey by remember { mutableIntStateOf(0) }
 
-    val notifAccessOn = remember { PhoneTools.isNotificationAccessEnabled(context) }
-    val overlayOn = remember { Settings.canDrawOverlays(context) }
-    val writeSettingsOn = remember { Settings.System.canWrite(context) }
-    val contactsOn = remember {
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) permRefreshKey++
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val notifAccessOn = remember(permRefreshKey) { PhoneTools.isNotificationAccessEnabled(context) }
+    val overlayOn = remember(permRefreshKey) { Settings.canDrawOverlays(context) }
+    val writeSettingsOn = remember(permRefreshKey) { Settings.System.canWrite(context) }
+    val contactsOn = remember(permRefreshKey) {
         ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
     }
-    val batteryIgnored = remember {
+    val callPhoneOn = remember(permRefreshKey) {
+        ContextCompat.checkSelfPermission(context, Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED
+    }
+    val batteryIgnored = remember(permRefreshKey) {
         val pm = context.getSystemService(PowerManager::class.java)
         pm?.isIgnoringBatteryOptimizations(context.packageName) == true
+    }
+
+    val contactsCallPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        permRefreshKey++
     }
 
     Column(
@@ -286,6 +305,14 @@ fun SettingsScreen(
                     title = "Voice volume",
                     subtitle = "${(s.voiceVolume * 100).toInt()}%",
                     onClick = { showVolumeDialog = true }
+                )
+                SettingsRowItem(
+                    icon = Icons.Filled.PlayArrow,
+                    title = "Test current voice",
+                    subtitle = "Hear ${s.preferredVoice.substringBefore(" -")} aloud",
+                    tag = "settings_test_voice",
+                    showChevron = false,
+                    onClick = onTestVoice
                 )
             }
 
@@ -472,8 +499,22 @@ fun SettingsScreen(
                 SettingsRowItem(
                     icon = Icons.Filled.Person,
                     title = "Contacts & Phone access",
-                    subtitle = if (contactsOn) "On" else "Off - tap to allow",
-                    onClick = { PhoneTools.openSettings(context, "apps") }
+                    subtitle = if (contactsOn && callPhoneOn) {
+                        "On - calls & WhatsApp ready"
+                    } else {
+                        "Off - tap to allow calling & contacts"
+                    },
+                    onClick = {
+                        if (contactsOn && callPhoneOn) {
+                            PhoneTools.openSettings(context, "apps")
+                        } else {
+                            val perms = buildList {
+                                if (!contactsOn) add(Manifest.permission.READ_CONTACTS)
+                                if (!callPhoneOn) add(Manifest.permission.CALL_PHONE)
+                            }.toTypedArray()
+                            contactsCallPermLauncher.launch(perms)
+                        }
+                    }
                 )
             }
 
@@ -585,12 +626,17 @@ fun SettingsScreen(
     }
 
     if (showVoiceDialog) {
+        val currentVoiceName = s.preferredVoice.substringBefore(" -").trim().lowercase()
+        val matchedIdx = GeminiFemaleVoices.all.indexOfFirst {
+            it.name.lowercase() == currentVoiceName
+        }.coerceAtLeast(0)
         OptionPickerDialog(
-            title = "Voice",
-            options = voiceOptions.map { it to "" },
-            selectedIndex = voiceOptions.indexOf(s.preferredVoice).coerceAtLeast(0),
+            title = "Gemini Female Voices (${GeminiFemaleVoices.all.size})",
+            options = GeminiFemaleVoices.all.map { it.name to "${it.style} • Female" },
+            selectedIndex = matchedIdx,
+            onPreview = { idx -> onPreviewVoice(GeminiFemaleVoices.all[idx].label) },
             onSelect = { idx ->
-                onUpdatePreferredVoice(voiceOptions[idx])
+                onUpdatePreferredVoice(GeminiFemaleVoices.all[idx].label)
                 showVoiceDialog = false
             },
             onDismiss = { showVoiceDialog = false }
@@ -828,6 +874,7 @@ private fun OptionPickerDialog(
     title: String,
     options: List<Pair<String, String>>,
     selectedIndex: Int,
+    onPreview: ((Int) -> Unit)? = null,
     onSelect: (Int) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -836,7 +883,12 @@ private fun OptionPickerDialog(
         containerColor = CardViolet,
         title = { Text(title, color = Color.White) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier
+                    .heightIn(max = 380.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
                 options.forEachIndexed { idx, (label, desc) ->
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -845,7 +897,7 @@ private fun OptionPickerDialog(
                             .clip(RoundedCornerShape(12.dp))
                             .background(if (idx == selectedIndex) Color(0xFF281A52) else Color.Transparent)
                             .clickable { onSelect(idx) }
-                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                            .padding(start = 12.dp, end = if (onPreview != null) 4.dp else 12.dp, top = 8.dp, bottom = 8.dp)
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(label, color = if (idx == selectedIndex) Color(0xFFD8B4FE) else Color.White, style = MaterialTheme.typography.titleMedium)
@@ -853,8 +905,25 @@ private fun OptionPickerDialog(
                                 Text(desc, color = TextSecondary, style = MaterialTheme.typography.labelMedium)
                             }
                         }
+                        if (onPreview != null) {
+                            IconButton(
+                                onClick = { onPreview(idx) },
+                                modifier = Modifier.testTag("preview_voice_$idx")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.PlayArrow,
+                                    contentDescription = "Preview $label",
+                                    tint = NeonOrchid
+                                )
+                            }
+                        }
                         if (idx == selectedIndex) {
-                            Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = NeonOrchid)
+                            Icon(
+                                imageVector = Icons.Filled.CheckCircle,
+                                contentDescription = null,
+                                tint = NeonOrchid,
+                                modifier = Modifier.padding(end = if (onPreview != null) 8.dp else 0.dp)
+                            )
                         }
                     }
                 }

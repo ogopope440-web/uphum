@@ -5,6 +5,7 @@ import android.media.AudioFormat
 import android.media.AudioTrack
 import android.util.Base64
 import android.util.Log
+import com.example.data.GeminiFemaleVoices
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -22,11 +23,15 @@ private const val DEFAULT_SAMPLE_RATE = 24000
 private val RATE_REGEX = Regex("rate=(\\d+)")
 
 /**
- * Ultra-natural human-like female voice synthesis powered by Gemini 2.5 Flash Preview TTS.
+ * Natural human-like female voice synthesis powered by Gemini 2.5 Flash Preview TTS.
+ * Supports all 14 official Gemini female voices: Aoede, Kore, Leda, Zephyr, Callirrhoe,
+ * Autonoe, Despina, Erinome, Laomedeia, Achernar, Gacrux, Pulcherrima, Sulafat, Vindemiatrix.
  * Uses only the user's locally saved Gemini Brain key(s) from Settings -> CONNECTIONS.
- * Returns true if audio played cleanly, false to let caller fall back to device female TTS.
+ * Returns true if audio played cleanly, false to let caller fall back immediately to device female TTS.
  */
 object GeminiTtsClient {
+
+    private val playbackLock = Any()
 
     @Volatile
     private var activeTrack: AudioTrack? = null
@@ -34,23 +39,23 @@ object GeminiTtsClient {
     @Volatile
     private var nextKeyIndex = 0
 
+    @Volatile
+    private var ttsCooldownUntilMs = 0L
+
     fun resolveFemaleVoiceName(selectedVoice: String): String {
         val lower = selectedVoice.lowercase()
-        return when {
-            "aoede" in lower -> "Aoede"
-            "kore" in lower -> "Kore"
-            "zephyr" in lower -> "Zephyr"
-            "leda" in lower -> "Leda"
-            "autonoe" in lower -> "Autonoe"
-            "callirrhoe" in lower -> "Callirrhoe"
-            // Never accidentally route to a male voice
-            else -> "Aoede"
+        val matched = GeminiFemaleVoices.all.firstOrNull { voice ->
+            lower.contains(voice.name.lowercase())
         }
+        return matched?.name ?: "Aoede"
     }
 
     fun stopPlayback() {
-        val track = activeTrack
-        activeTrack = null
+        val track = synchronized(playbackLock) {
+            val current = activeTrack
+            activeTrack = null
+            current
+        }
         if (track != null) {
             runCatching {
                 if (track.playState == AudioTrack.PLAYSTATE_PLAYING) {
@@ -67,12 +72,18 @@ object GeminiTtsClient {
         text: String,
         keys: List<String>,
         voiceLabel: String,
-        volume: Float = 1.0f
+        volume: Float = 1.0f,
+        forceTry: Boolean = false
     ): Boolean = withContext(Dispatchers.IO) {
         if (text.isBlank() || keys.isEmpty()) return@withContext false
 
+        // Skip briefly after consecutive timeouts/errors so voice stays snappy instead of stalling
+        if (!forceTry && System.currentTimeMillis() < ttsCooldownUntilMs) {
+            return@withContext false
+        }
+
         val cleanText = text
-            .replace(Regex("[*_`#~]+"), "")
+            .replace(Regex("[*_`#~•]+"), "")
             .replace(Regex("\\s+"), " ")
             .trim()
         if (cleanText.isEmpty()) return@withContext false
@@ -95,6 +106,8 @@ object GeminiTtsClient {
         }.toString()
 
         val startIdx = synchronized(this@GeminiTtsClient) { nextKeyIndex % keys.size }
+        var hadTransientFailure = false
+
         for (attempt in keys.indices) {
             currentCoroutineContext().ensureActive()
             val keyIdx = (startIdx + attempt) % keys.size
@@ -103,8 +116,9 @@ object GeminiTtsClient {
             try {
                 conn = (URL(TTS_ENDPOINT).openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
-                    connectTimeout = 10_000
-                    readTimeout = 25_000
+                    // Tight timeouts so slow network falls back fast to instant female device TTS
+                    connectTimeout = 5_000
+                    readTimeout = if (forceTry) 14_000 else 10_000
                     doOutput = true
                     setRequestProperty("Content-Type", "application/json; charset=UTF-8")
                     setRequestProperty("x-goog-api-key", apiKey)
@@ -115,24 +129,33 @@ object GeminiTtsClient {
                 val code = conn.responseCode
                 if (code !in 200..299) {
                     val errText = conn.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-                    Log.w(TAG, "Gemini TTS key#${keyIdx + 1} HTTP $code: $errText")
-                    if (code == 429 || code == 503 || code == 504 || code == 500) continue
+                    Log.w(TAG, "Gemini TTS ($voiceName) key#${keyIdx + 1} HTTP $code: $errText")
+                    if (code == 429 || code == 503 || code == 504 || code == 500) {
+                        hadTransientFailure = true
+                        continue
+                    }
                     return@withContext false
                 }
 
                 val responseStr = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
                 val audioPair = extractInlineAudio(responseStr) ?: return@withContext false
                 synchronized(this@GeminiTtsClient) { nextKeyIndex = (keyIdx + 1) % keys.size }
+                ttsCooldownUntilMs = 0L
                 playPcm(audioPair.first, audioPair.second, volume)
                 return@withContext true
             } catch (e: CancellationException) {
                 stopPlayback()
                 throw e
             } catch (e: Exception) {
+                hadTransientFailure = true
                 Log.w(TAG, "Gemini TTS request failed on key#${keyIdx + 1}", e)
             } finally {
                 conn?.disconnect()
             }
+        }
+
+        if (hadTransientFailure && !forceTry) {
+            ttsCooldownUntilMs = System.currentTimeMillis() + 18_000L
         }
         false
     }
@@ -146,10 +169,11 @@ object GeminiTtsClient {
             ?.optJSONArray("parts") ?: return null
 
         for (i in 0 until parts.length()) {
-            val inlineData = parts.optJSONObject(i)?.optJSONObject("inlineData") ?: continue
+            val part = parts.optJSONObject(i) ?: continue
+            val inlineData = part.optJSONObject("inlineData") ?: part.optJSONObject("inline_data") ?: continue
             val b64 = inlineData.optString("data", "")
             if (b64.isBlank()) continue
-            val mime = inlineData.optString("mimeType", "")
+            val mime = inlineData.optString("mimeType", inlineData.optString("mime_type", ""))
             val rate = RATE_REGEX.find(mime)?.groupValues?.getOrNull(1)?.toIntOrNull()
                 ?: DEFAULT_SAMPLE_RATE
             return Base64.decode(b64, Base64.DEFAULT) to rate
@@ -185,10 +209,11 @@ object GeminiTtsClient {
             .setTransferMode(AudioTrack.MODE_STREAM)
             .build()
 
-        activeTrack = track
+        synchronized(playbackLock) {
+            activeTrack = track
+        }
         try {
-            val safeVol = volume.coerceIn(0f, 1f)
-            track.setVolume(safeVol)
+            track.setVolume(volume.coerceIn(0f, 1f))
             track.play()
 
             val chunkSize = 4096
@@ -201,19 +226,25 @@ object GeminiTtsClient {
                 if (written <= 0) break
                 offset += written
             }
-            // Wait briefly for tail audio buffer to finish draining
-            val tailMs = ((minBuf.toLong() * 1000L) / (sampleRate * 2L)).coerceIn(80L, 450L)
+            val tailMs = ((minBuf.toLong() * 1000L) / (sampleRate * 2L)).coerceIn(60L, 280L)
             kotlinx.coroutines.delay(tailMs)
         } finally {
-            if (activeTrack === track) {
-                activeTrack = null
-            }
-            runCatching {
-                if (track.playState == AudioTrack.PLAYSTATE_PLAYING) {
-                    track.stop()
+            val shouldRelease = synchronized(playbackLock) {
+                if (activeTrack === track) {
+                    activeTrack = null
+                    true
+                } else {
+                    false
                 }
             }
-            runCatching { track.release() }
+            if (shouldRelease) {
+                runCatching {
+                    if (track.playState == AudioTrack.PLAYSTATE_PLAYING) {
+                        track.stop()
+                    }
+                }
+                runCatching { track.release() }
+            }
         }
     }
 }

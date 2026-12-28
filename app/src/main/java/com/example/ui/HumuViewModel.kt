@@ -113,12 +113,12 @@ class HumuViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        // Automatically resume listening after Raisa finishes speaking in continuous Live Voice mode!
+        // Automatically resume listening immediately after Raisa finishes speaking in Live Voice mode
         speechHelper.onSpeechCompleted = {
             if (continuousLiveMode && !_uiState.value.voiceMuted) {
                 liveListenRetryJob?.cancel()
                 liveListenRetryJob = viewModelScope.launch {
-                    delay(380L)
+                    delay(200L)
                     if (continuousLiveMode && _uiState.value.voiceState != VoiceOrbState.THINKING) {
                         startVoiceListening(forLiveScreen = true)
                     }
@@ -256,12 +256,62 @@ class HumuViewModel(application: Application) : AndroidViewModel(application) {
 
         viewModelScope.launch {
             try {
+                // Instant <50ms local command fast-path (flashlight, volume, open app, battery)
+                val fastLocal = if (photoUriStr == null) {
+                    PhoneTools.tryFastLocalCommand(
+                        context = appContext,
+                        rawText = userMsg.text,
+                        englishOnly = state.settings.languageMode == LanguageMode.ENGLISH
+                    )
+                } else {
+                    null
+                }
+                if (fastLocal != null) {
+                    val (fastResp, toolNote) = fastLocal
+                    val botMsg = ChatMessage(
+                        id = UUID.randomUUID().toString(),
+                        fromUser = false,
+                        text = fastResp.reply,
+                        toolNote = toolNote
+                    )
+                    val finalMsgs = _uiState.value.messages + botMsg
+                    _uiState.update {
+                        it.copy(
+                            messages = finalMsgs,
+                            isChatLoading = false,
+                            lastVoiceReply = fastResp.reply
+                        )
+                    }
+                    persistCurrentSession(finalMsgs)
+                    if ((state.settings.voiceRepliesEnabled || fromVoice) && !state.voiceMuted) {
+                        speechHelper.speak(
+                            text = fastResp.reply,
+                            volume = state.settings.voiceVolume,
+                            speed = state.settings.speechSpeed,
+                            voiceLabel = state.settings.preferredVoice,
+                            brainKeysRaw = state.settings.brainKeysRaw,
+                            liveVoiceModel = state.settings.liveVoiceModel
+                        )
+                    } else if (fromVoice) {
+                        _uiState.update { it.copy(voiceState = VoiceOrbState.IDLE) }
+                        if (continuousLiveMode && !state.voiceMuted) {
+                            liveListenRetryJob?.cancel()
+                            liveListenRetryJob = viewModelScope.launch {
+                                delay(220L)
+                                if (continuousLiveMode) startVoiceListening(forLiveScreen = true)
+                            }
+                        }
+                    }
+                    return@launch
+                }
+
                 val bitmap = photoUriStr?.let { loadScaledBitmap(Uri.parse(it)) }
                 val response = aiEngine.chat(
                     userText = userMsg.text,
                     history = priorHistory,
                     settings = state.settings,
-                    imageBitmap = bitmap
+                    imageBitmap = bitmap,
+                    fastVoice = fromVoice
                 )
 
                 var toolNote: String? = null
@@ -450,7 +500,7 @@ class HumuViewModel(application: Application) : AndroidViewModel(application) {
                 if (retryable) {
                     liveListenRetryJob?.cancel()
                     liveListenRetryJob = viewModelScope.launch {
-                        delay(if (code == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) 900L else 350L)
+                        delay(if (code == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) 550L else 220L)
                         if (continuousLiveMode && _uiState.value.voiceState != VoiceOrbState.SPEAKING &&
                             _uiState.value.voiceState != VoiceOrbState.THINKING
                         ) {
@@ -858,21 +908,37 @@ class HumuViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun testVoiceOutput() {
-        val sample = if (_uiState.value.settings.languageMode == LanguageMode.ENGLISH) {
-            "Hello, I am Raisa. My voice is ready."
+    fun previewVoice(voiceLabel: String) {
+        val s = _uiState.value.settings
+        val voiceName = voiceLabel.substringBefore(" -").trim()
+        val sample = if (s.languageMode == LanguageMode.ENGLISH) {
+            "Hi, I am Raisa using the $voiceName voice."
         } else {
-            "হ্যালো, আমি রাইসা। আমার ভয়েস এখন প্রস্তুত আছে।"
+            "হ্যালো, আমি রাইসা। এখন শুনছো $voiceName ভয়েস।"
         }
-        speakText(sample)
+        speechHelper.speak(
+            text = sample,
+            volume = s.voiceVolume,
+            speed = s.speechSpeed,
+            voiceLabel = voiceLabel,
+            brainKeysRaw = s.brainKeysRaw,
+            liveVoiceModel = s.liveVoiceModel,
+            forceNeuralPreview = true
+        )
+    }
+
+    fun testVoiceOutput() {
+        previewVoice(_uiState.value.settings.preferredVoice)
         _uiState.update { it.copy(connectionCheckMessage = "Playing sample voice output…") }
     }
 
     fun clearConnectionMessage() = _uiState.update { it.copy(connectionCheckMessage = null) }
 
     private fun updateSettings(transform: (HumuSettings) -> HumuSettings) {
+        val updated = transform(_uiState.value.settings)
+        _uiState.update { it.copy(settings = updated) }
         viewModelScope.launch {
-            store.saveSettings(transform(_uiState.value.settings))
+            store.saveSettings(updated)
         }
     }
 

@@ -76,6 +76,7 @@ class HumuAiEngine {
                     "settings",
                     "youtube",
                     "open_url",
+                    "volume",
                     "open_translator",
                     "start_away",
                     "stop_away",
@@ -86,7 +87,7 @@ class HumuAiEngine {
                 description = "Phone tool action requested by the user, or 'none' for normal conversation."
             ),
             "target" to Schema.string(
-                description = "App name, contact/number, setting section (wifi/bluetooth/display/sound/apps/battery), YouTube query, URL, flashlight mode (on/off/toggle), away reason, or website prompt."
+                description = "App name, contact/number, setting section (wifi/bluetooth/display/sound/apps/battery), YouTube query, URL, flashlight mode (on/off/toggle), volume command (up/down/mute/full or 0-100), away reason, or website prompt."
             ),
             "extra" to Schema.string(
                 description = "Optional message body for WhatsApp/SMS, task title/details for schedule_task, or project name for build_website."
@@ -174,7 +175,7 @@ class HumuAiEngine {
             }
         )
 
-    private fun buildSystemPrompt(settings: HumuSettings): String {
+    private fun buildSystemPrompt(settings: HumuSettings, fastVoice: Boolean = false): String {
         val personaLine = when (settings.personaMode) {
             PersonaMode.ASSISTANT ->
                 "You are Raisa, a warm, intelligent, polite personal AI assistant living on ${settings.userName}'s Android phone."
@@ -195,13 +196,19 @@ class HumuAiEngine {
                 "Reply clearly and warmly in English."
         }
 
+        val voiceSpeedRule = if (fastVoice) {
+            "IMPORTANT FOR LIVE VOICE SPEED: Reply in 1 short, natural, human-like sentence (max 15-20 words). No lists, no markdown."
+        } else {
+            settings.responseStyle.instruction
+        }
+
         return """
             $personaLine
             $languageLine
-            ${settings.responseStyle.instruction}
+            $voiceSpeedRule
             Address the user as "${settings.userName}" naturally when fitting.
             If they ask to perform a phone action, set the matching `action` field and fill `target`/`extra`/`hour`/`minute`/`seconds`:
-            - open_app: target=app name (WhatsApp, YouTube, Chrome, bKash, Nagad, Facebook, Settings, etc.)
+            - open_app: target=app name (WhatsApp, YouTube, Chrome, bKash, Nagad, Facebook, Settings, Camera, Gallery, etc.)
             - alarm: hour (0-23), minute (0-59), extra=label
             - timer: seconds, extra=label
             - flashlight: target=on | off | toggle
@@ -211,6 +218,7 @@ class HumuAiEngine {
             - settings: target=wifi | bluetooth | display | sound | apps | battery | location
             - youtube: target=search query
             - open_url: target=https://...
+            - volume: target=up | down | mute | full | 0-100
             - open_translator: when user wants live two-way translation (দোভাষী)
             - start_away: when user is going away/busy, target=short reason
             - stop_away: when user returns (e.g. আমি চলে এসেছি)
@@ -251,11 +259,16 @@ class HumuAiEngine {
         userText: String,
         history: List<ChatMessage>,
         settings: HumuSettings,
-        imageBitmap: Bitmap? = null
+        imageBitmap: Bitmap? = null,
+        fastVoice: Boolean = false
     ): AssistantActionResponse {
-        val systemText = buildSystemPrompt(settings)
-        val preferred = settings.brainModel.ifBlank { PRIMARY_MODEL }
-        val primaryLevel = if (preferred == FALLBACK_MODEL) ThinkingLevel.MINIMAL else ThinkingLevel.LOW
+        val systemText = buildSystemPrompt(settings, fastVoice = fastVoice)
+        val preferred = if (fastVoice && imageBitmap == null) {
+            FALLBACK_MODEL
+        } else {
+            settings.brainModel.ifBlank { FALLBACK_MODEL }
+        }
+        val primaryLevel = if (preferred == FALLBACK_MODEL || fastVoice) ThinkingLevel.MINIMAL else ThinkingLevel.LOW
         val secondary = if (preferred == FALLBACK_MODEL) PRIMARY_MODEL else FALLBACK_MODEL
         val secondaryLevel = if (secondary == FALLBACK_MODEL) ThinkingLevel.MINIMAL else ThinkingLevel.LOW
 
@@ -263,21 +276,22 @@ class HumuAiEngine {
         val rawJsonText = if (!isFirebaseReady()) {
             GeminiRestClient.generate(
                 keys = parseApiKeys(settings.brainKeysRaw),
-                preferredModel = preferred,
+                preferredModel = settings.brainModel.ifBlank { FALLBACK_MODEL },
                 systemInstruction = systemText,
                 history = history,
                 userText = promptText,
                 imageBitmap = imageBitmap,
                 jsonOutput = true,
                 responseSchema = GeminiRestClient.assistantSchemaJson,
-                maxOutputTokens = 4096
+                maxOutputTokens = if (fastVoice) 512 else 4096,
+                fastMode = fastVoice
             )
         } else {
             val primary = assistantModel(preferred, primaryLevel, systemText)
             val fallback = assistantModel(secondary, secondaryLevel, systemText)
 
             val trimmedHistory: List<Content> = history
-                .takeLast(12)
+                .takeLast(if (fastVoice) 6 else 12)
                 .filter { it.text.isNotBlank() }
                 .map { msg ->
                     content(role = if (msg.fromUser) "user" else "model") {

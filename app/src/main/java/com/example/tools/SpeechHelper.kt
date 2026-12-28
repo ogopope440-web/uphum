@@ -31,6 +31,7 @@ class SpeechHelper(private val context: Context) {
     private var recognizer: SpeechRecognizer? = null
     private var neuralSpeakJob: Job? = null
     private var manuallyStopped = false
+    private var listenGeneration = 0L
 
     var onSpeakingChanged: ((Boolean) -> Unit)? = null
     var onSpeechCompleted: (() -> Unit)? = null
@@ -66,23 +67,26 @@ class SpeechHelper(private val context: Context) {
         localeTag: String? = null,
         volume: Float = 1.0f,
         speed: Float = 1.0f,
-        voiceLabel: String = "Aoede - Soft Female",
+        voiceLabel: String = "Aoede - Breezy Female",
         brainKeysRaw: String = "",
-        liveVoiceModel: String = "Auto - Natural Female (Gemini TTS)"
+        liveVoiceModel: String = "Auto - Natural Female (Gemini TTS)",
+        forceNeuralPreview: Boolean = false
     ) {
         if (text.isBlank()) {
-            onSpeechCompleted?.invoke()
+            mainHandler.post { onSpeechCompleted?.invoke() }
             return
         }
         stopSpeaking(notifyComplete = false)
         manuallyStopped = false
 
         val keys = parseApiKeys(brainKeysRaw)
-        val allowNeural = keys.isNotEmpty() &&
-            !liveVoiceModel.equals("Standard Bilingual TTS", ignoreCase = true) &&
-            !liveVoiceModel.equals("Device Natural TTS", ignoreCase = true)
+        val allowNeural = forceNeuralPreview || (
+            keys.isNotEmpty() &&
+                !liveVoiceModel.equals("Standard Bilingual TTS", ignoreCase = true) &&
+                !liveVoiceModel.equals("Device Natural TTS", ignoreCase = true)
+            )
 
-        if (allowNeural) {
+        if (allowNeural && keys.isNotEmpty()) {
             neuralSpeakJob = speechScope.launch {
                 onSpeakingChanged?.invoke(true)
                 val played = try {
@@ -90,7 +94,8 @@ class SpeechHelper(private val context: Context) {
                         text = text,
                         keys = keys,
                         voiceLabel = voiceLabel,
-                        volume = volume
+                        volume = volume,
+                        forceTry = forceNeuralPreview
                     )
                 } catch (e: CancellationException) {
                     throw e
@@ -102,7 +107,6 @@ class SpeechHelper(private val context: Context) {
                     onSpeakingChanged?.invoke(false)
                     if (!manuallyStopped) onSpeechCompleted?.invoke()
                 } else if (!manuallyStopped) {
-                    // Graceful fallback to best female voice on device TTS
                     speakWithFemaleDeviceTts(text, localeTag, volume, speed)
                 }
             }
@@ -119,7 +123,10 @@ class SpeechHelper(private val context: Context) {
     ) {
         val engine = tts
         if (engine == null || !ttsReady) {
-            onSpeakingChanged?.invoke(false)
+            mainHandler.post {
+                onSpeakingChanged?.invoke(false)
+                if (!manuallyStopped) onSpeechCompleted?.invoke()
+            }
             return
         }
 
@@ -130,23 +137,34 @@ class SpeechHelper(private val context: Context) {
             else -> Locale.US
         }
 
-        val langRes = engine.setLanguage(targetLocale)
-        if (langRes == TextToSpeech.LANG_MISSING_DATA || langRes == TextToSpeech.LANG_NOT_SUPPORTED) {
-            engine.language = if (hasBangla) Locale.forLanguageTag("bn-IN") else Locale.US
+        runCatching {
+            val langRes = engine.setLanguage(targetLocale)
+            if (langRes == TextToSpeech.LANG_MISSING_DATA || langRes == TextToSpeech.LANG_NOT_SUPPORTED) {
+                engine.language = if (hasBangla) Locale.forLanguageTag("bn-IN") else Locale.US
+            }
         }
 
         pickBestFemaleVoice(engine, hasBangla, targetLocale)?.let { femaleVoice ->
             runCatching { engine.voice = femaleVoice }
         }
 
-        // Gentle soft feminine pitch so even fallback device voices sound warmer and friendlier
+        // Gentle soft feminine pitch so even fallback device voices sound warm and natural
         engine.setPitch(if (hasBangla) 1.09f else 1.07f)
-        engine.setSpeechRate((speed * 0.98f).coerceIn(0.6f, 1.8f))
+        engine.setSpeechRate((speed * 1.02f).coerceIn(0.6f, 1.8f))
 
         val params = Bundle().apply {
             putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, volume.coerceIn(0f, 1f))
         }
-        engine.speak(text, TextToSpeech.QUEUE_FLUSH, params, UUID.randomUUID().toString())
+        val res = runCatching {
+            engine.speak(text, TextToSpeech.QUEUE_FLUSH, params, UUID.randomUUID().toString())
+        }.getOrDefault(TextToSpeech.ERROR)
+
+        if (res != TextToSpeech.SUCCESS) {
+            mainHandler.post {
+                onSpeakingChanged?.invoke(false)
+                if (!manuallyStopped) onSpeechCompleted?.invoke()
+            }
+        }
     }
 
     private fun pickBestFemaleVoice(
@@ -166,7 +184,9 @@ class SpeechHelper(private val context: Context) {
         val femaleHints = listOf(
             "female", "woman", "sfg", "tpf", "iob", "ena", "ene", "bnf", "bnd",
             "ban", "wavenet-a", "wavenet-c", "wavenet-f", "neural2-a", "neural2-c",
-            "aoede", "kore", "zephyr", "leda", "aria", "jenny", "maya", "tanisha", "nabanita"
+            "aoede", "kore", "zephyr", "leda", "autonoe", "callirrhoe", "despina",
+            "erinome", "laomedeia", "achernar", "gacrux", "pulcherrima", "sulafat",
+            "vindemiatrix", "aria", "jenny", "maya", "tanisha", "nabanita"
         )
         val maleHints = listOf(
             "male", "man", "bnm", "bnc", "tpd", "iol", "iom", "ravi", "david", "mark",
@@ -183,7 +203,7 @@ class SpeechHelper(private val context: Context) {
             }
             if (voice.quality >= Voice.QUALITY_HIGH) score += 20
             else if (voice.quality >= Voice.QUALITY_NORMAL) score += 8
-            if (voice.isNetworkConnectionRequired) score += 6 // Neural cloud TTS voices usually sound much better
+            if (voice.isNetworkConnectionRequired) score += 6
             score
         }
     }
@@ -193,7 +213,7 @@ class SpeechHelper(private val context: Context) {
         neuralSpeakJob?.cancel()
         neuralSpeakJob = null
         GeminiTtsClient.stopPlayback()
-        tts?.stop()
+        runCatching { tts?.stop() }
         onSpeakingChanged?.invoke(false)
         if (notifyComplete) onSpeechCompleted?.invoke()
     }
@@ -209,6 +229,7 @@ class SpeechHelper(private val context: Context) {
                 onError("মাইক্রোফোন স্পিচ রিকগনিশন এই ডিভাইসে চালু নেই।", -1)
                 return@post
             }
+            val generation = ++listenGeneration
             stopListeningInternal()
             val sr = SpeechRecognizer.createSpeechRecognizer(context)
             recognizer = sr
@@ -221,12 +242,14 @@ class SpeechHelper(private val context: Context) {
                 override fun onEvent(eventType: Int, params: Bundle?) = Unit
 
                 override fun onPartialResults(partialResults: Bundle?) {
+                    if (generation != listenGeneration) return
                     val list = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                     val partial = list?.firstOrNull().orEmpty()
                     if (partial.isNotBlank()) onPartial(partial)
                 }
 
                 override fun onResults(results: Bundle?) {
+                    if (generation != listenGeneration) return
                     val list = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                     val text = list?.firstOrNull().orEmpty()
                     if (text.isNotBlank()) {
@@ -237,6 +260,7 @@ class SpeechHelper(private val context: Context) {
                 }
 
                 override fun onError(error: Int) {
+                    if (generation != listenGeneration) return
                     val msg = when (error) {
                         SpeechRecognizer.ERROR_NO_MATCH -> "কথা স্পষ্ট শোনা যায়নি, আবার বলুন।"
                         SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "কোনো কথা শোনা যায়নি।"
@@ -252,10 +276,14 @@ class SpeechHelper(private val context: Context) {
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, localeTag)
+                putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1400L)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1200L)
+                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, false)
+                // Snappy endpointing so Raisa responds the moment the user stops speaking
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 700L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 550L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 400L)
             }
             runCatching {
                 sr.startListening(intent)
@@ -266,16 +294,19 @@ class SpeechHelper(private val context: Context) {
     }
 
     fun stopListening() {
-        mainHandler.post { stopListeningInternal() }
+        mainHandler.post {
+            listenGeneration++
+            stopListeningInternal()
+        }
     }
 
     private fun stopListeningInternal() {
-        runCatching {
-            recognizer?.stopListening()
-            recognizer?.cancel()
-            recognizer?.destroy()
-        }
+        val current = recognizer
         recognizer = null
+        if (current != null) {
+            runCatching { current.cancel() }
+            runCatching { current.destroy() }
+        }
     }
 
     fun release() {

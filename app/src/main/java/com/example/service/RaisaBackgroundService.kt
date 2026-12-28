@@ -42,11 +42,12 @@ private const val CHANNEL_ID = "raisa_background_listening"
 private const val NOTIFICATION_ID = 7071
 private const val ACTION_STOP = "com.aistudio.humu.kxrqvn.STOP_BG_SERVICE"
 private const val FOLLOW_UP_WINDOW_MS = 25_000L
+private const val TURN_WATCHDOG_MS = 22_000L
 
 /**
  * Always-on foreground microphone service that listens for "রাইসা" / "Hey Raisa" in the
- * background (as long as the user keeps it enabled), executes phone commands directly,
- * and replies aloud using Raisa's natural female voice.
+ * background (as long as the user keeps it enabled), executes instant local commands (<50ms)
+ * or fast AI commands, and replies aloud using Raisa's selected Gemini female voice.
  */
 class RaisaBackgroundService : Service() {
 
@@ -90,6 +91,15 @@ class RaisaBackgroundService : Service() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val turnWatchdog = Runnable {
+        if (isProcessingTurn && !isDestroyed) {
+            Log.w(TAG, "Turn watchdog triggered; resetting background listener")
+            isProcessingTurn = false
+            speechHelper.stopSpeaking(notifyComplete = false)
+            updateNotification("Raisa ব্যাকগ্রাউন্ডে শুনছে", "\"রাইসা\" বা যেকোনো কাজ বলো")
+            scheduleNextListen(delayMs = 250L)
+        }
+    }
 
     private lateinit var store: HumuStore
     private lateinit var aiEngine: HumuAiEngine
@@ -118,9 +128,10 @@ class RaisaBackgroundService : Service() {
         speechHelper = SpeechHelper(applicationContext)
 
         speechHelper.onSpeechCompleted = {
+            mainHandler.removeCallbacks(turnWatchdog)
             isProcessingTurn = false
             updateNotification("Raisa ব্যাকগ্রাউন্ডে শুনছে", "\"রাইসা\" বা যেকোনো কাজ বলো")
-            scheduleNextListen(delayMs = 450L)
+            scheduleNextListen(delayMs = 220L)
         }
 
         serviceScope.launch {
@@ -173,7 +184,7 @@ class RaisaBackgroundService : Service() {
         }
 
         _isRunning.value = true
-        scheduleNextListen(delayMs = 300L)
+        scheduleNextListen(delayMs = 200L)
         return START_STICKY
     }
 
@@ -181,19 +192,22 @@ class RaisaBackgroundService : Service() {
         mainHandler.post {
             if (paused) {
                 mainHandler.removeCallbacksAndMessages(null)
+                isProcessingTurn = false
                 speechHelper.stopListening()
                 speechHelper.stopSpeaking(notifyComplete = false)
             } else if (!isDestroyed && _isRunning.value) {
-                scheduleNextListen(delayMs = 400L)
+                scheduleNextListen(delayMs = 250L)
             }
         }
     }
 
     private fun scheduleNextListen(delayMs: Long) {
-        mainHandler.removeCallbacksAndMessages(null)
+        mainHandler.removeCallbacks(listenRunnable)
         if (isDestroyed || pausedForForegroundMic || isProcessingTurn) return
-        mainHandler.postDelayed({ listenOnce() }, delayMs)
+        mainHandler.postDelayed(listenRunnable, delayMs)
     }
+
+    private val listenRunnable = Runnable { listenOnce() }
 
     private fun listenOnce() {
         if (isDestroyed || pausedForForegroundMic || isProcessingTurn) return
@@ -210,16 +224,16 @@ class RaisaBackgroundService : Service() {
                     SpeechRecognizer.ERROR_NO_MATCH,
                     SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> {
                         consecutiveErrors = 0
-                        350L
+                        220L
                     }
                     SpeechRecognizer.ERROR_RECOGNIZER_BUSY,
                     SpeechRecognizer.ERROR_CLIENT -> {
                         consecutiveErrors = (consecutiveErrors + 1).coerceAtMost(5)
-                        800L * consecutiveErrors
+                        550L * consecutiveErrors
                     }
                     else -> {
                         consecutiveErrors = (consecutiveErrors + 1).coerceAtMost(6)
-                        1200L * consecutiveErrors
+                        900L * consecutiveErrors
                     }
                 }
                 scheduleNextListen(delay)
@@ -227,10 +241,15 @@ class RaisaBackgroundService : Service() {
         )
     }
 
+    private fun armWatchdog() {
+        mainHandler.removeCallbacks(turnWatchdog)
+        mainHandler.postDelayed(turnWatchdog, TURN_WATCHDOG_MS)
+    }
+
     private fun handleHeardText(raw: String) {
         val text = raw.trim()
         if (text.isEmpty()) {
-            scheduleNextListen(300L)
+            scheduleNextListen(200L)
             return
         }
 
@@ -239,7 +258,7 @@ class RaisaBackgroundService : Service() {
         val inFollowUpWindow = System.currentTimeMillis() < activeUntilMs
 
         if (matchedWake == null && !inFollowUpWindow) {
-            scheduleNextListen(250L)
+            scheduleNextListen(180L)
             return
         }
 
@@ -252,9 +271,9 @@ class RaisaBackgroundService : Service() {
 
         activeUntilMs = System.currentTimeMillis() + FOLLOW_UP_WINDOW_MS
         isProcessingTurn = true
+        armWatchdog()
 
         if (commandText.isBlank()) {
-            // Wake word only — greet warmly and keep listening for the actual command!
             val greet = if (currentSettings.languageMode == LanguageMode.ENGLISH) {
                 "Yes, I'm listening!"
             } else {
@@ -265,6 +284,19 @@ class RaisaBackgroundService : Service() {
             return
         }
 
+        // Instant <50ms local command fast-path (flashlight, open app, volume, battery)
+        val fastLocal = PhoneTools.tryFastLocalCommand(
+            context = applicationContext,
+            rawText = commandText,
+            englishOnly = currentSettings.languageMode == LanguageMode.ENGLISH
+        )
+        if (fastLocal != null) {
+            val (resp, _) = fastLocal
+            updateNotification("Raisa বলছে…", resp.reply)
+            speakBackgroundReply(resp.reply)
+            return
+        }
+
         updateNotification("Raisa কাজ করছে…", commandText)
         serviceScope.launch {
             try {
@@ -272,13 +304,21 @@ class RaisaBackgroundService : Service() {
                     userText = commandText,
                     history = shortHistory.toList(),
                     settings = currentSettings,
-                    imageBitmap = null
+                    imageBitmap = null,
+                    fastVoice = true
                 )
                 shortHistory.add(ChatMessage(id = "u-${System.currentTimeMillis()}", fromUser = true, text = commandText))
                 shortHistory.add(ChatMessage(id = "b-${System.currentTimeMillis()}", fromUser = false, text = response.reply))
-                while (shortHistory.size > 10) shortHistory.removeAt(0)
+                while (shortHistory.size > 8) shortHistory.removeAt(0)
 
-                if (response.action != "none" && response.action != "open_translator" && response.action != "build_website") {
+                if (response.action == "open_translator" || response.action == "build_website") {
+                    runCatching {
+                        startActivity(
+                            Intent(applicationContext, MainActivity::class.java)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                        )
+                    }
+                } else if (response.action != "none") {
                     PhoneTools.executeAction(applicationContext, response)
                 }
 
@@ -287,14 +327,21 @@ class RaisaBackgroundService : Service() {
                 speakBackgroundReply(response.reply)
             } catch (e: Exception) {
                 Log.e(TAG, "Background AI turn failed", e)
+                mainHandler.removeCallbacks(turnWatchdog)
                 isProcessingTurn = false
                 updateNotification("Raisa ব্যাকগ্রাউন্ডে শুনছে", "\"রাইসা\" বলে আবার চেষ্টা করো")
-                scheduleNextListen(1200L)
+                scheduleNextListen(900L)
             }
         }
     }
 
     private fun speakBackgroundReply(reply: String) {
+        if (currentSettings.voiceVolume <= 0.01f) {
+            mainHandler.removeCallbacks(turnWatchdog)
+            isProcessingTurn = false
+            scheduleNextListen(220L)
+            return
+        }
         speechHelper.speak(
             text = reply,
             volume = currentSettings.voiceVolume,

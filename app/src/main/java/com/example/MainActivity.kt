@@ -239,6 +239,7 @@ private fun HumuAppRoot(viewModel: HumuViewModel = viewModel()) {
                     onSaveAndTestVoiceKeys = { viewModel.saveAndTestVoiceKeys(it) },
                     onCheckConnection = { viewModel.checkAiConnection() },
                     onTestVoice = { viewModel.testVoiceOutput() },
+                    onPreviewVoice = { viewModel.previewVoice(it) },
                     onClearConnectionMessage = { viewModel.clearConnectionMessage() }
                 )
             }
